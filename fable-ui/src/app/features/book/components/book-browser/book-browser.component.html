@@ -690,7 +690,7 @@
                       tooltipPosition="top">
                     </p-button>
                   }
-                  @if (aiSearchEnabled && (userState.user!.permissions.canManageLibrary || userState.user!.permissions.admin)) {
+                  @if ((aiSearchEnabled || aiPanelDetectionEnabled) && (userState.user!.permissions.canManageLibrary || userState.user!.permissions.admin)) {
                     <div class="more-actions-wrapper">
                       <p-button
                         outlined="true"
@@ -698,7 +698,7 @@
                         severity="info"
                         (click)="aiSearchMenu.toggle($event)"
                         [disabled]="selectedCount === 0"
-                        [pTooltip]="'AI Search Actions'"
+                        [pTooltip]="aiSearchEnabled && aiPanelDetectionEnabled ? 'AI Actions' : (aiPanelDetectionEnabled ? 'AI Panel Actions' : 'AI Search Actions')"
                         tooltipPosition="top">
                       </p-button>
                       <p-tieredMenu #aiSearchMenu [model]="aiSearchMenuItems" [popup]="true" appendTo="body" styleClass="footer-menu"/>

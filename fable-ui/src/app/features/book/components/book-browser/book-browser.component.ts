@@ -105,6 +105,7 @@ import {
 import {filterBooksByStagingTriage, findReviewTaskIdForBook} from './staging-triage.filter';
 import { ProgressBar } from 'primeng/progressbar';
 import { AiSearchDialogService } from '../ai-search-dialog/ai-search-dialog.component';
+import { ComicPanelFlowService } from '../../../../shared/service/comic-panel-flow.service';
 import { PagedBookBrowserEntity } from '../../model/state/paged-book-browser-state.model';
 import {
   blurSearchOverlayInput,
@@ -163,6 +164,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   protected bookSelectionService = inject(BookSelectionService);
   protected appSettingsService = inject(AppSettingsService);
   protected aiSearchDialogService = inject(AiSearchDialogService);
+  private comicPanelFlowService = inject(ComicPanelFlowService, {optional: true});
   private ngZone = inject(NgZone);
 
   private cdr = inject(ChangeDetectorRef);
@@ -236,6 +238,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   private visibleBookIds = new Set<number>();
   allowFileDeletion = false;
   aiSearchEnabled = false;
+  aiPanelDetectionEnabled = false;
   isbnDiscoveryEnabled = false;
   stagingTriageMode: StagingTriageMode = 'staging';
   stagingInboxCount = 0;
@@ -971,34 +974,59 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       });
 
     this.moreActionsMenuItems = this.bookMenuService.getMoreActionsMenu(this.selectedBooks, this.user());
-    this.aiSearchMenuItems = [
-      {
-        label: 'AI-Search Selected',
-        icon: 'pi pi-sparkles',
-        command: () => this.openAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Embed Now',
-        icon: 'pi pi-bolt',
-        command: () => this.embedSelectedNow()
-      },
-      {
-        label: 'Mark for Embedding',
-        icon: 'pi pi-bookmark',
-        command: () => this.markSelectedForAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Delete Embeddings',
-        icon: 'pi pi-trash',
-        command: () => this.deleteSelectedEmbeddings()
+    this.rebuildAiActionMenuItems();
+  }
+
+  private rebuildAiActionMenuItems(): void {
+    const items: MenuItem[] = [];
+    if (this.aiSearchEnabled) {
+      items.push(
+        {
+          label: 'AI-Search Selected',
+          icon: 'pi pi-sparkles',
+          command: () => this.openAiSearch()
+        },
+        {
+          separator: true
+        },
+        {
+          label: 'Embed Now',
+          icon: 'pi pi-bolt',
+          command: () => this.embedSelectedNow()
+        },
+        {
+          label: 'Mark for Embedding',
+          icon: 'pi pi-bookmark',
+          command: () => this.markSelectedForAiSearch()
+        },
+        {
+          separator: true
+        },
+        {
+          label: 'Delete Embeddings',
+          icon: 'pi pi-trash',
+          command: () => this.deleteSelectedEmbeddings()
+        }
+      );
+    }
+    if (this.aiPanelDetectionEnabled) {
+      if (items.length > 0) {
+        items.push({separator: true});
       }
-    ];
+      items.push(
+        {
+          label: this.t.translate('book.card.menu.scanAiPanels'),
+          icon: 'pi pi-th-large',
+          command: () => this.scanSelectedAiPanels(false)
+        },
+        {
+          label: this.t.translate('book.card.menu.rescanAiPanels'),
+          icon: 'pi pi-refresh',
+          command: () => this.scanSelectedAiPanels(true)
+        }
+      );
+    }
+    this.aiSearchMenuItems = items;
   }
 
   private rebuildMetadataMenuItems(user = this.user()): void {
@@ -1270,8 +1298,10 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       .subscribe(settings => {
         this.allowFileDeletion = settings?.allowFileDeletion ?? false;
         this.aiSearchEnabled = settings?.aiSearchEnabled ?? false;
+        this.aiPanelDetectionEnabled = settings?.aiPanelDetectionEnabled ?? false;
         this.isbnDiscoveryEnabled = settings?.isbnDiscoveryEnabled ?? false;
         this.rebuildMetadataMenuItems();
+        this.rebuildAiActionMenuItems();
         if (this.aiSearchEnabled) {
           this.startAiStatusPolling();
         } else {
@@ -1507,34 +1537,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedCount = this.selectedBookIds.size;
     this.isDrawerVisible = this.selectedCount > 0;
     this.moreActionsMenuItems = this.bookMenuService.getMoreActionsMenu(this.selectedBookIds, this.user());
-    this.aiSearchMenuItems = [
-      {
-        label: 'AI-Search Selected',
-        icon: 'pi pi-sparkles',
-        command: () => this.openAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Embed Now',
-        icon: 'pi pi-bolt',
-        command: () => this.embedSelectedNow()
-      },
-      {
-        label: 'Mark for Embedding',
-        icon: 'pi pi-bookmark',
-        command: () => this.markSelectedForAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Delete Embeddings',
-        icon: 'pi pi-trash',
-        command: () => this.deleteSelectedEmbeddings()
-      }
-    ];
+    this.rebuildAiActionMenuItems();
     this.updateSelectionVisibility();
   }
 
@@ -2836,6 +2839,33 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       },
       error: () => {
         this.toastError('Error', 'Failed to mark books for AI Search.');
+      }
+    });
+  }
+
+  scanSelectedAiPanels(rescan: boolean): void {
+    const selectedBookIds = Array.from(this.selectedBooks);
+    if (selectedBookIds.length === 0 || !this.comicPanelFlowService) {
+      return;
+    }
+
+    this.comicPanelFlowService.scanBooksPanelFlow(selectedBookIds, rescan).subscribe({
+      next: (response) => {
+        this.messageService.add({
+          severity: response.started ? 'success' : 'info',
+          summary: this.t.translate('book.card.toast.aiPanelSummary'),
+          detail: response.message || this.t.translate('book.card.toast.scanAiPanelsBulkStartedDetail', {count: selectedBookIds.length}),
+          life: 3500,
+        });
+        if (response.started) {
+          this.deselectAllBooks();
+        }
+      },
+      error: (err) => {
+        this.toastError(
+          this.t.translate('common.error'),
+          err?.error?.message || this.t.translate('book.card.toast.scanAiPanelsFailedDetail')
+        );
       }
     });
   }

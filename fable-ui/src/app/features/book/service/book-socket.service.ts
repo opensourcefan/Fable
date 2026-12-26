@@ -84,6 +84,11 @@ export class BookSocketService {
     this.syncPagedGridPilot();
   }
 
+  handleAiPanelDataPatch(bookIds: number[], hasAiPanelData: boolean): void {
+    this.bookStateService.patchBookAiPanelDataAcrossState(bookIds, hasAiPanelData);
+    this.syncPagedGridPilot();
+  }
+
   private syncPagedGridPilot(): void {
     this.syncGridSubject.next();
   }

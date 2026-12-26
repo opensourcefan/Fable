@@ -165,6 +165,9 @@
       "markForEmbedding": "Mark for embedding",
       "unmarkForEmbedding": "Unmark for embedding",
       "deleteAiSearchEmbeddings": "Delete AI Search Embeddings",
+      "scanAiPanels": "Scan AI Panels",
+      "rescanAiPanels": "Re-scan AI Panels",
+      "deleteAiPanelData": "Delete AI Panel Data",
       "organizeFile": "Organize File",
       "readStatus": "Read Status",
       "resetFableProgress": "Reset Reading Odyssey Progress",
@@ -184,7 +187,9 @@
       "largeFileHeader": "Large File Warning",
       "sendAnyway": "Send Anyway",
       "deleteAiSearchEmbeddingsMessage": "Are you sure you want to delete the AI Search embeddings for \"{{ title }}\"? This action will remove the ability to perform AI Search on this book.",
-      "deleteAiSearchEmbeddingsHeader": "Delete AI Search Embeddings"
+      "deleteAiSearchEmbeddingsHeader": "Delete AI Search Embeddings",
+      "deleteAiPanelDataMessage": "Are you sure you want to delete the saved AI panel scan data for \"{{ title }}\"?",
+      "deleteAiPanelDataHeader": "Delete AI Panel Data"
     },
     "toast": {
       "quickSendSuccessDetail": "The book sending has been scheduled.",
@@ -213,6 +218,12 @@
       "unmarkAiSearchSuccessDetail": "Book successfully unmarked for AI Search embedding.",
       "deleteAiSearchEmbeddingsSuccessDetail": "AI Search embeddings deleted successfully for \"{{ title }}\".",
       "deleteAiSearchEmbeddingsFailedDetail": "Failed to delete AI Search embeddings.",
+      "aiPanelSummary": "AI Panel Detection",
+      "scanAiPanelsStartedDetail": "Started AI panel scan for \"{{ title }}\".",
+      "scanAiPanelsBulkStartedDetail": "Started AI panel scan for {{ count }} selected comic(s).",
+      "scanAiPanelsFailedDetail": "Failed to start AI panel scan.",
+      "deleteAiPanelDataSuccessDetail": "AI panel scan data deleted for \"{{ title }}\".",
+      "deleteAiPanelDataFailedDetail": "Failed to delete AI panel scan data.",
       "releaseFromStagingSuccessDetail": "Book released from Staging.",
       "releaseFromStagingFailedDetail": "Failed to release book from Staging.",
       "sendToStagingSuccessDetail": "Book sent to Staging.",

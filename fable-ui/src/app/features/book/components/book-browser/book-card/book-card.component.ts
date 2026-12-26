@@ -37,6 +37,7 @@ import {DialogLauncherService} from '../../../../../shared/services/dialog-launc
 
 import {AiSearchDialogService} from '../../ai-search-dialog/ai-search-dialog.component';
 import {BookSelectionService} from '../book-selection.service';
+import {ComicPanelFlowService} from '../../../../../shared/service/comic-panel-flow.service';
 
 @Component({
   selector: 'app-book-card',
@@ -136,6 +137,7 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
   private readonly injector = inject(Injector);
   private aiSearchDialogService = inject(AiSearchDialogService);
   private bookSelectionService = inject(BookSelectionService);
+  private comicPanelFlowService = inject(ComicPanelFlowService, {optional: true});
 
   protected _progressPercentage: number | null = null;
   protected _koProgressPercentage: number | null = null;
@@ -162,6 +164,7 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
   private diskType = 'LOCAL';
   private allowFileDeletion = false;
   protected aiSearchEnabled = false;
+  protected aiPanelDetectionEnabled = false;
   protected isbnDiscoveryEnabled = false;
   private menuInitialized = false;
   private menuContextBook: Book | null = null;
@@ -207,10 +210,13 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
         this.diskType = settings?.diskType ?? 'LOCAL';
         this.allowFileDeletion = settings?.allowFileDeletion ?? false;
         this.aiSearchEnabled = settings?.aiSearchEnabled ?? false;
+        const nextAiPanelDetectionEnabled = settings?.aiPanelDetectionEnabled ?? false;
+        const aiPanelChanged = this.aiPanelDetectionEnabled !== nextAiPanelDetectionEnabled;
+        this.aiPanelDetectionEnabled = nextAiPanelDetectionEnabled;
         const nextIsbnDiscoveryEnabled = settings?.isbnDiscoveryEnabled ?? false;
         const isbnDiscoveryChanged = this.isbnDiscoveryEnabled !== nextIsbnDiscoveryEnabled;
         this.isbnDiscoveryEnabled = nextIsbnDiscoveryEnabled;
-        if (isbnDiscoveryChanged && this.menuInitialized && this.menuContextBook) {
+        if ((isbnDiscoveryChanged || aiPanelChanged) && this.menuInitialized && this.menuContextBook) {
           this.initMenu(this.menuContextBook);
         }
         this.cdr.markForCheck();
@@ -1060,6 +1066,68 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
       });
     }
 
+    if (this.aiPanelDetectionEnabled && this.isComicBook(book) && this.comicPanelFlowService) {
+      const hasPanels = !!book.hasAiPanelData;
+      moreActions.push({
+        label: this.t.translate(hasPanels ? 'book.card.menu.rescanAiPanels' : 'book.card.menu.scanAiPanels'),
+        icon: 'pi pi-th-large',
+        command: () => {
+          this.comicPanelFlowService?.scanBooksPanelFlow([book.id], hasPanels).subscribe({
+            next: (response) => {
+              this.messageService.add({
+                severity: response.started ? 'success' : 'info',
+                summary: this.t.translate('book.card.toast.aiPanelSummary'),
+                detail: response.message || this.t.translate('book.card.toast.scanAiPanelsStartedDetail', {title: book.metadata?.title || book.fileName}),
+              });
+            },
+            error: (err) => {
+              this.toastError(
+                this.t.translate('common.error'),
+                err?.error?.message || this.t.translate('book.card.toast.scanAiPanelsFailedDetail')
+              );
+            },
+          });
+        },
+      });
+      if (hasPanels) {
+        moreActions.push({
+          label: this.t.translate('book.card.menu.deleteAiPanelData'),
+          icon: 'pi pi-trash',
+          command: () => {
+            this.confirmationService.confirm({
+              message: this.t.translate('book.card.confirm.deleteAiPanelDataMessage', {title: book.metadata?.title || book.fileName}),
+              header: this.t.translate('book.card.confirm.deleteAiPanelDataHeader'),
+              icon: 'pi pi-exclamation-triangle',
+              acceptIcon: 'pi pi-trash',
+              rejectIcon: 'pi pi-times',
+              acceptLabel: this.t.translate('common.delete'),
+              rejectLabel: this.t.translate('common.cancel'),
+              acceptButtonStyleClass: 'p-button-danger',
+              rejectButtonStyleClass: 'p-button-outlined',
+              accept: () => {
+                this.comicPanelFlowService?.deletePanelFlow(book.id).subscribe({
+                  next: () => {
+                    this.bookService.patchAiPanelDataInState([book.id], false);
+                    this.messageService.add({
+                      severity: 'success',
+                      summary: this.t.translate('common.success'),
+                      detail: this.t.translate('book.card.toast.deleteAiPanelDataSuccessDetail', {title: book.metadata?.title || book.fileName}),
+                    });
+                  },
+                  error: (err) => {
+                    this.toastError(
+                      this.t.translate('common.error'),
+                      err?.error?.message || this.t.translate('book.card.toast.deleteAiPanelDataFailedDetail')
+                    );
+                  },
+                });
+              }
+            });
+          }
+        });
+      }
+    }
+
     if (this.aiSearchEnabled) {
       moreActions.push({
         label: this.t.translate('layout.topbar.aiSearch') || 'AI Search',
@@ -1217,6 +1285,16 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
     });
 
     return items;
+  }
+
+  private isComicBook(book: Book): boolean {
+    if (book.primaryFile?.bookType === 'CBX') {
+      return true;
+    }
+    if (book.fileType?.trim().toUpperCase() === 'CBX') {
+      return true;
+    }
+    return !!book.alternativeFormats?.some(f => f.bookType === 'CBX');
   }
 
   private updateReadStatus(book: Book, status: ReadStatus, label: string): void {

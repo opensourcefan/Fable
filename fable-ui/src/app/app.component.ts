@@ -261,6 +261,9 @@ export class AppComponent implements OnInit, OnDestroy {
       this.rxStompService.watch('/user/queue/ai-panel-scan-progress').subscribe(msg => {
         const progress = JSON.parse(msg.body) as AiPanelScanProgressPayload;
         this.aiPanelScanProgressService.handleIncomingProgress(progress);
+        if ((progress.event === 'BOOK_COMPLETED' || progress.event === 'COMPLETED') && progress.bookId != null) {
+          this.bookService.patchAiPanelDataInState([progress.bookId], true);
+        }
       })
     );
     this.subscriptions.push(
