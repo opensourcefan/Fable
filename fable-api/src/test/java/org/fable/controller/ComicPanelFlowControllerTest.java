@@ -1,5 +1,6 @@
 package org.fable.controller;
 
+import org.fable.model.dto.ai.AiBookPanelScanRequest;
 import org.fable.model.dto.ai.AiBulkScanRequest;
 import org.fable.model.dto.ai.AiBulkScanResponse;
 import org.fable.model.dto.ai.AiPanelFlowStatsResponse;
@@ -109,6 +110,29 @@ class ComicPanelFlowControllerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().isStarted()).isTrue();
         assertThat(response.getBody().getMissingBooks()).isEqualTo(3);
+    }
+
+    @Test
+    void startsBookPanelScanForSelectedBooks() {
+        AiBookPanelScanRequest request = new AiBookPanelScanRequest();
+        request.setBookIds(List.of(11L, 22L));
+        request.setRescan(true);
+
+        when(comicPanelFlowService.startScanBooksPanelFlow(List.of(11L, 22L), true)).thenReturn(AiBulkScanResponse.builder()
+                .started(true)
+                .totalEligibleBooks(2)
+                .missingBooks(2)
+                .alreadyScannedBooks(0)
+                .message("Started AI panel scan for 2 comics in the background.")
+                .build());
+
+        var response = controller.scanBooksPanelFlow(request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatusCode.valueOf(200));
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().isStarted()).isTrue();
+        assertThat(response.getBody().getMissingBooks()).isEqualTo(2);
+        verify(comicPanelFlowService).startScanBooksPanelFlow(List.of(11L, 22L), true);
     }
 
     @Test

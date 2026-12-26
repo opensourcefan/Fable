@@ -97,6 +97,19 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
         List<Long> findAllBookIdsByLibraryPathIdInAndBookType(@Param("libraryPathIds") Collection<Long> libraryPathIds,
                                                                                                                     @Param("bookType") BookFileType bookType);
 
+    @Query("""
+            SELECT DISTINCT b.id FROM BookEntity b
+            JOIN b.bookFiles bf
+            WHERE b.id IN :bookIds
+                AND b.library.id IN :libraryIds
+                AND bf.isBookFormat = true
+                AND bf.bookType = :bookType
+                AND (b.deleted IS NULL OR b.deleted = false)
+            """)
+    List<Long> findAllBookIdsByIdInAndLibraryIdInAndBookType(@Param("bookIds") Collection<Long> bookIds,
+                                                             @Param("libraryIds") Collection<Long> libraryIds,
+                                                             @Param("bookType") BookFileType bookType);
+
     @EntityGraph(attributePaths = {"metadata", "metadata.authors", "metadata.categories", "metadata.moods", "metadata.tags", "shelves", "libraryPath", "library", "bookFiles"})
     @Query("SELECT b FROM BookEntity b WHERE (b.deleted IS NULL OR b.deleted = false)")
     List<BookEntity> findAllWithSummaryMetadata();
