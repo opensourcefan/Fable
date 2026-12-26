@@ -28,6 +28,7 @@ import {PagedGridPilotService} from './features/book/service/paged-grid-pilot.se
 import {LoadingIndicatorComponent} from './shared/components/loading-indicator/loading-indicator.component';
 import {ConfirmationService} from 'primeng/api';
 import {MobileBackHandle, MobileBackNavigationService} from './shared/service/mobile-back-navigation.service';
+import {TieredMenuViewportService} from './shared/service/tiered-menu-viewport.service';
 
 @Component({
   selector: 'app-root',
@@ -62,6 +63,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private confirmationService = inject(ConfirmationService);
   private mobileBackNavigation = inject(MobileBackNavigationService);
+  private tieredMenuViewportService = inject(TieredMenuViewportService);
   private tooltipSuppressTimer: ReturnType<typeof setTimeout> | null = null;
   private confirmBackHandle: MobileBackHandle | null = null;
 
@@ -87,6 +89,7 @@ export class AppComponent implements OnInit, OnDestroy {
     });
 
     this.titleService.setTitle(environment.appName || 'Fable');
+    this.tieredMenuViewportService.initialize();
     window.addEventListener('online', this.onOnline);
     window.addEventListener('offline', this.onOffline);
 
@@ -283,6 +286,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.tieredMenuViewportService.destroy();
     window.removeEventListener('online', this.onOnline);
     window.removeEventListener('offline', this.onOffline);
     this.subscriptions.forEach(sub => sub.unsubscribe());

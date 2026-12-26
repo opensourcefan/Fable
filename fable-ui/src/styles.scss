@@ -308,9 +308,9 @@ p-progress-spinner svg,
   width: 100% !important;
 }
 
-.footer-menu .p-tieredmenu-submenu {
-  top: auto !important;
-  bottom: 0;
+.p-tieredmenu-overlay,
+.p-tieredmenu-submenu {
+  overscroll-behavior: contain;
 }
 
 /* ================================================================
