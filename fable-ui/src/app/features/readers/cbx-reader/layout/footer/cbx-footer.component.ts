@@ -64,11 +64,11 @@ export class CbxFooterComponent implements OnInit, OnDestroy {
   }
 
   get canGoPrevious(): boolean {
-    return this.state.currentPage > 0;
+    return this.state.canGoPreviousOverride ?? (this.state.currentPage > 0);
   }
 
   get canGoNext(): boolean {
-    return this.state.currentPage < this.state.totalPages - 1;
+    return this.state.canGoNextOverride ?? (this.state.currentPage < this.state.totalPages - 1);
   }
 
   get sliderTicks(): number[] {

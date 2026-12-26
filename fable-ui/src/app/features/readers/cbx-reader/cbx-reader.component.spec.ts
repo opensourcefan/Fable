@@ -668,4 +668,108 @@ describe('CbxReaderComponent mobile panel interactions', () => {
 
     expect((component as unknown as { isReaderTouchActive: boolean }).isReaderTouchActive).toBe(false);
   });
+
+  it('shows END state on full last page after final panel and flips to cover on next press (Option B)', () => {
+    const panelsMap = (component as unknown as {
+      detectedPanelsByPage: Map<number, {x: number; y: number; width: number; height: number}[]>;
+    }).detectedPanelsByPage;
+    panelsMap.set(2, [{x: 0.1, y: 0.1, width: 0.4, height: 0.4}]);
+
+    component.currentPage = 2;
+    component.activePanelIndex = 0;
+    component.panelEndReached = false;
+
+    // 1st forward press after final panel: zooms out to full last page & marks END
+    component.nextPage();
+    expect(component.currentPage).toBe(2);
+    expect(component.activePanelIndex).toBe(-1);
+    expect(component.panelEndReached).toBe(true);
+
+    // Back press from END returns to the final panel of the last page
+    component.previousPage();
+    expect(component.currentPage).toBe(2);
+    expect(component.activePanelIndex).toBe(0);
+    expect(component.panelEndReached).toBe(false);
+
+    // Forward again enters END, then second forward flips back to cover (page 0)
+    component.nextPage();
+    expect(component.panelEndReached).toBe(true);
+
+    component.nextPage();
+    expect(component.currentPage).toBe(0);
+    expect(component.activePanelIndex).toBe(-1);
+    expect(component.panelEndReached).toBe(false);
+  });
+
+  it('enters END and wraps to cover cleanly when last page has 0 detected panels or comic has 1 page', () => {
+    const panelsMap = (component as unknown as {
+      detectedPanelsByPage: Map<number, {x: number; y: number; width: number; height: number}[]>;
+    }).detectedPanelsByPage;
+    panelsMap.clear();
+    component.pages = [1];
+    component.currentPage = 0;
+    component.activePanelIndex = -1;
+    component.panelEndReached = false;
+
+    component.nextPage();
+    expect(component.panelEndReached).toBe(true);
+
+    component.nextPage();
+    expect(component.currentPage).toBe(0);
+    expect(component.activePanelIndex).toBe(-1);
+    expect(component.panelEndReached).toBe(false);
+  });
+
+  it('renders a larger rectangular magnifier lens clamped inside viewport with aligned background', () => {
+    Object.defineProperty(window, 'innerWidth', {configurable: true, writable: true, value: 1200});
+    Object.defineProperty(window, 'innerHeight', {configurable: true, writable: true, value: 800});
+
+    const lensEl = document.createElement('div');
+    (component as unknown as {magnifierLensRef: {nativeElement: HTMLDivElement}}).magnifierLensRef = {nativeElement: lensEl};
+
+    const pageImg = document.createElement('img');
+    pageImg.classList.add('page-image');
+    Object.defineProperty(pageImg, 'naturalWidth', {value: 1000});
+    Object.defineProperty(pageImg, 'naturalHeight', {value: 1500});
+    Object.defineProperty(pageImg, 'src', {value: 'http://localhost/page1.jpg'});
+    pageImg.getBoundingClientRect = () => ({
+      left: 300,
+      top: 50,
+      width: 500,
+      height: 750,
+      right: 800,
+      bottom: 800,
+      x: 300,
+      y: 50,
+      toJSON: () => ({}),
+    });
+
+    const elementFromPointSpy = vi.fn(() => pageImg);
+    (document as unknown as {elementFromPoint: typeof elementFromPointSpy}).elementFromPoint = elementFromPointSpy;
+
+    component.isMagnifierActive = true;
+    (component as unknown as {updateMagnifier: (e: MouseEvent) => void}).updateMagnifier({
+      clientX: 550,
+      clientY: 425,
+    } as MouseEvent);
+
+    expect(lensEl.style.display).toBe('block');
+    expect(parseInt(lensEl.style.width, 10)).toBeGreaterThan(parseInt(lensEl.style.height, 10));
+    expect(parseInt(lensEl.style.width, 10)).toBe(350);
+    expect(parseInt(lensEl.style.height, 10)).toBe(220);
+    expect(lensEl.style.transform).toContain('translate3d(');
+  });
+
+  it('computes direct GPU-composited pageImageTransform and caches sorted currentPanels', () => {
+    component.currentPage = 0;
+    component.activePanelIndex = 0;
+
+    const first = component.currentPanels;
+    const second = component.currentPanels;
+    expect(second).toBe(first);
+
+    const transform = component.pageImageTransform;
+    expect(transform).toContain('translate3d(');
+    expect(transform).toContain('scale(');
+  });
 });

@@ -109,37 +109,36 @@
             <div
               class="current-page-layer"
               [class.fade-in]="isPageTransitioning && imagesLoaded"
+              [class.panel-mode-active]="isPanelModeActive"
               [class.panel-mode]="isPanelBoxingActive"
-              [class.manual-pan]="isManualPanVisualActive"
-              [ngStyle]="panelTransformStyles">
+              [class.panel-dragging]="isPanelDragging"
+              [class.manual-pan]="isManualPanVisualActive">
               @for (url of currentImageUrls; track url; let i = $index) {
-                <img [src]="url" alt="Page Image" class="page-image" (load)="onPageImageLoad($event, currentPage + i)"/>
+                <img [src]="url" alt="Page Image" class="page-image" [style.transform]="pageImageTransform" (load)="onPageImageLoad($event, currentPage + i)"/>
               }
 
-              @if (isPanelModeActive && panelCount > 0) {
-                <div class="panel-indicator">
-                  {{ 'readerCbx.reader.panelIndicator' | transloco: { current: (activePanelIndex >= 0 ? activePanelIndex + 1 : 0), total: panelCount } }}
+              @if (isPanelModeActive && (panelCount > 0 || panelEndReached)) {
+                <div class="panel-indicator" [class.panel-indicator--end]="panelEndReached">
+                  @if (panelEndReached) {
+                    {{ 'readerCbx.reader.panelEndLabel' | transloco }}
+                  } @else {
+                    {{ 'readerCbx.reader.panelIndicator' | transloco: { current: (activePanelIndex >= 0 ? activePanelIndex + 1 : 0), total: panelCount } }}
+                  }
                 </div>
               }
             </div>
 
-            @if (isPanelModeActive && panelCount > 0) {
-              <div class="panel-overview-map" [attr.aria-label]="'readerCbx.reader.panelOverviewMap' | transloco">
-                @for (panel of currentPanels; track $index; let panelIdx = $index) {
-                  <div
-                    class="overview-panel"
-                    [class.active]="activePanelIndex === panelIdx"
-                    [style.left.%]="panel.x * 100"
-                    [style.top.%]="panel.y * 100"
-                    [style.width.%]="panel.width * 100"
-                    [style.height.%]="panel.height * 100">
+            @if (isPanelModeActive && (panelCount > 0 || panelEndReached)) {
+              <div
+                class="panel-overview-map"
+                [class.panel-overview-map--end]="panelEndReached"
+                [attr.aria-label]="'readerCbx.reader.panelOverviewMap' | transloco">
+                @if (panelEndReached) {
+                  <div class="overview-end-state">
+                    <span class="overview-end-badge">{{ 'readerCbx.reader.panelEndLabel' | transloco }}</span>
+                    <span class="overview-end-hint">{{ 'readerCbx.reader.panelEndReturnHint' | transloco }}</span>
                   </div>
-                }
-                <div class="overview-location" [style.left.%]="activePanelCenterX" [style.top.%]="activePanelCenterY"></div>
-              </div>
-
-              @if (isMobileViewport && showMobilePanelOverview) {
-                <div class="panel-overview-map mobile-panel-overview-map" [attr.aria-label]="'readerCbx.reader.panelOverviewMap' | transloco">
+                } @else {
                   @for (panel of currentPanels; track $index; let panelIdx = $index) {
                     <div
                       class="overview-panel"
@@ -151,6 +150,32 @@
                     </div>
                   }
                   <div class="overview-location" [style.left.%]="activePanelCenterX" [style.top.%]="activePanelCenterY"></div>
+                }
+              </div>
+
+              @if (isMobileViewport && (showMobilePanelOverview || panelEndReached)) {
+                <div
+                  class="panel-overview-map mobile-panel-overview-map"
+                  [class.panel-overview-map--end]="panelEndReached"
+                  [attr.aria-label]="'readerCbx.reader.panelOverviewMap' | transloco">
+                  @if (panelEndReached) {
+                    <div class="overview-end-state">
+                      <span class="overview-end-badge">{{ 'readerCbx.reader.panelEndLabel' | transloco }}</span>
+                      <span class="overview-end-hint">{{ 'readerCbx.reader.panelEndReturnHint' | transloco }}</span>
+                    </div>
+                  } @else {
+                    @for (panel of currentPanels; track $index; let panelIdx = $index) {
+                      <div
+                        class="overview-panel"
+                        [class.active]="activePanelIndex === panelIdx"
+                        [style.left.%]="panel.x * 100"
+                        [style.top.%]="panel.y * 100"
+                        [style.width.%]="panel.width * 100"
+                        [style.height.%]="panel.height * 100">
+                      </div>
+                    }
+                    <div class="overview-location" [style.left.%]="activePanelCenterX" [style.top.%]="activePanelCenterY"></div>
+                  }
                 </div>
               }
 
