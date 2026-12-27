@@ -170,10 +170,7 @@ export class StoryArcPageComponent implements OnInit, OnDestroy {
     if (typeof window !== 'undefined') {
       window.removeEventListener('popstate', this.onPopState);
       document.removeEventListener('pointerdown', this.onDocumentPointerDownCapture, true);
-      if (this.hasPushedHistoryState) {
-        this.hasPushedHistoryState = false;
-        window.history.back();
-      }
+      this.hasPushedHistoryState = false;
     }
   }
 
@@ -620,6 +617,9 @@ export class StoryArcPageComponent implements OnInit, OnDestroy {
         if (!skipReload) {
           this.loadLayout(true);
         }
+      },
+      error: () => {
+        this.toastError('Error', 'Failed to save story arc layout');
       }
     });
   }

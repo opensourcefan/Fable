@@ -56,7 +56,10 @@ describe('BookTableComponent', () => {
             },
           },
         },
-        ChangeDetectorRef,
+        {
+          provide: ChangeDetectorRef,
+          useValue: { markForCheck: vi.fn(), detectChanges: vi.fn() },
+        },
       ],
     });
   });
@@ -228,7 +231,10 @@ describe('BookTableComponent', () => {
               },
             },
           },
-          ChangeDetectorRef,
+          {
+          provide: ChangeDetectorRef,
+          useValue: { markForCheck: vi.fn(), detectChanges: vi.fn() },
+        },
         ],
       });
 
@@ -397,6 +403,28 @@ describe('BookTableComponent', () => {
     });
 
     expect(scheduleVirtualScrollFixSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not reset legacy virtual scroll on incremental non-empty book updates', () => {
+    const component = createComponent();
+    const scheduleVirtualScrollFixSpy = vi.spyOn(component as never, 'scheduleVirtualScrollFix');
+
+    component.pagedPilotActive = false;
+    component.ngOnChanges({
+      books: new SimpleChange([createBook({ id: 1 })], [createBook({ id: 1 }), createBook({ id: 2 })], false),
+    });
+
+    expect(scheduleVirtualScrollFixSpy).not.toHaveBeenCalled();
+  });
+
+  it('locks metadata when a book has no *Locked keys yet instead of unlocking', () => {
+    const component = createComponent();
+    const manageService = TestBed.inject(BookMetadataManageService);
+    const book = createBook({ id: 42, metadata: { bookId: 42, title: 'No Lock Keys' } as Book['metadata'] });
+
+    component.toggleMetadataLock(book.metadata!);
+
+    expect(manageService.toggleAllLock).toHaveBeenCalledWith(new Set([42]), 'LOCK');
   });
 
   it('restores the PrimeNG scroller position after paged appends', () => {

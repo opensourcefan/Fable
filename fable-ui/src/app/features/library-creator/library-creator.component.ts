@@ -212,7 +212,7 @@ export class LibraryCreatorComponent implements OnInit {
   }
 
   getFormatWarning(formatType: BookType): string | null {
-    if (this.mode !== 'edit') return null;
+    if (!this.isEditMode()) return null;
     const count = this.formatCounts[formatType];
     if (count && count > 0 && !this.selectedAllowedFormats.has(formatType)) {
       return this.t.translate('libraryCreator.creator.formatWarning', {count});
@@ -221,7 +221,7 @@ export class LibraryCreatorComponent implements OnInit {
   }
 
   hasAnyFormatWarning(): boolean {
-    if (this.mode !== 'edit') return false;
+    if (!this.isEditMode()) return false;
     return this.allBookFormats.some(f => this.getFormatWarning(f.type) !== null);
   }
 

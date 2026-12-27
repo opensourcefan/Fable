@@ -1,4 +1,5 @@
-import {Component, inject, OnInit} from '@angular/core';
+import {Component, DestroyRef, inject, OnInit} from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {AbstractControl, FormArray, FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators} from '@angular/forms';
 import {Button} from 'primeng/button';
 import {AsyncPipe, NgTemplateOutlet} from '@angular/common';
@@ -29,7 +30,7 @@ import {TextareaModule} from 'primeng/textarea';
 import {SHELF_TEMPLATES, SHELF_TEMPLATE_CATEGORIES, ShelfTemplate, ShelfTemplateCategory} from '../service/magic-shelf-templates';
 import {BookRuleEvaluatorService} from '../service/book-rule-evaluator.service';
 import {MagicShelfCapService} from '../service/magic-shelf-cap.service';
-import {combineLatest, map, startWith, debounceTime, Observable, BehaviorSubject, switchMap, shareReplay} from 'rxjs';
+import {combineLatest, filter, map, startWith, debounceTime, Observable, BehaviorSubject, switchMap, shareReplay, take} from 'rxjs';
 
 export type RuleOperator =
   | 'equals'
@@ -538,13 +539,17 @@ export class MagicShelfComponent implements OnInit {
     return ruleCtrl;
   }
 
+  private readonly destroyRef = inject(DestroyRef);
+
   ngOnInit(): void {
     this.isAdmin = this.userService.getCurrentUser()?.permissions.admin ?? false;
     const id = this.config?.data?.id;
     this.editMode = !!this.config?.data?.editMode;
 
     // Load available categories from book metadata
-    this.bookService.bookState$.subscribe(state => {
+    this.bookService.bookState$.pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(state => {
       if (state.loaded && state.books) {
         // Extract unique categories from all books
         const categoriesSet = new Set<string>();
@@ -563,7 +568,11 @@ export class MagicShelfComponent implements OnInit {
 
     if (id) {
       this.shelfId = id;
-      this.magicShelfService.getShelf(id).subscribe((data) => {
+      this.magicShelfService.getShelf(id).pipe(
+        filter(Boolean),
+        take(1),
+        takeUntilDestroyed(this.destroyRef)
+      ).subscribe((data) => {
         const iconValue = data?.icon ?? null;
 
         this.form = new FormGroup({

@@ -177,8 +177,15 @@ export class BookBrowserEntityService {
           return bookState;
         }
         const allBooks = bookState.books ?? [];
+        let parsedRule: GroupRule;
+        try {
+          parsedRule = JSON.parse(magicShelf.filterJson) as GroupRule;
+        } catch (err) {
+          console.error('[MAGIC_SHELF] Failed to parse filterJson:', err);
+          return this.processBookState({...bookState, books: []}, sortOption);
+        }
         const filteredBooks = allBooks.filter(book =>
-          this.bookRuleEvaluatorService.evaluateGroup(book, JSON.parse(magicShelf.filterJson!) as GroupRule, allBooks)
+          this.bookRuleEvaluatorService.evaluateGroup(book, parsedRule, allBooks)
         );
         const cap = this.capService.getCap();
         if (filteredBooks.length > cap) {

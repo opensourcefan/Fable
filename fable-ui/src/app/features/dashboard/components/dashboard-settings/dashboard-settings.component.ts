@@ -9,7 +9,7 @@ import {InputTextModule} from 'primeng/inputtext';
 import {SelectModule} from 'primeng/select';
 import {InputNumberModule} from 'primeng/inputnumber';
 import {ToggleSwitch} from 'primeng/toggleswitch';
-import {combineLatest, map, startWith} from 'rxjs';
+import {combineLatest, map, startWith, take} from 'rxjs';
 import {cloneDashboardConfig, DashboardConfig, DEFAULT_MAX_ITEMS, getDefaultScrollerTitleKey, MAX_DASHBOARD_GRID_COLUMNS, MAX_ITEMS, MIN_ITEMS, ScrollerConfig, ScrollerType} from '../../models/dashboard-config.model';
 import {DashboardConfigService} from '../../services/dashboard-config.service';
 import {MagicShelfService} from '../../../magic-shelf/service/magic-shelf.service';
@@ -89,18 +89,22 @@ export class DashboardSettingsComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.buildTranslatedOptions());
 
-    this.configService.config$.subscribe(config => {
-      this.config = cloneDashboardConfig(config);
-    });
-
-    this.magicShelfService.shelvesState$.subscribe(state => {
-      this.magicShelvesMap.clear();
-      (state.shelves || []).forEach(shelf => {
-        if (shelf.id) {
-          this.magicShelvesMap.set(shelf.id, shelf.name);
-        }
+    this.configService.config$
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(config => {
+        this.config = cloneDashboardConfig(config);
       });
-    });
+
+    this.magicShelfService.shelvesState$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(state => {
+        this.magicShelvesMap.clear();
+        (state.shelves || []).forEach(shelf => {
+          if (shelf.id) {
+            this.magicShelvesMap.set(shelf.id, shelf.name);
+          }
+        });
+      });
   }
 
   private buildTranslatedOptions(): void {
