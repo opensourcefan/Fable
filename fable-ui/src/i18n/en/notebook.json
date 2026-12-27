@@ -32,5 +32,11 @@
   "noteLabel": "Note Content",
   "bookmarkTitleLabel": "Bookmark Title",
   "bookmarkNotesLabel": "Bookmark Notes",
-  "colorLabel": "Highlight Color"
+  "colorLabel": "Highlight Color",
+  "deleteSuccess": "Entry deleted successfully",
+  "deleteError": "Failed to delete entry",
+  "updateSuccess": "Entry updated successfully",
+  "updateError": "Failed to update entry",
+  "loadError": "Failed to load notebook entries",
+  "exportError": "Failed to export notebook"
 }

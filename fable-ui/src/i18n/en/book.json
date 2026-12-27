@@ -966,6 +966,7 @@
   "aiSearch": {
     "title": "AI Search",
     "placeholder": "Search your books semantically...",
+    "searching": "Searching...",
     "noResults": "No results found. Try a different query.",
     "answer": "AI Answer",
     "results": "{{ count }} result(s)",

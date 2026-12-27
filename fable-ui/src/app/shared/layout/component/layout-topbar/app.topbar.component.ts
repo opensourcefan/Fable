@@ -13,7 +13,6 @@ import {BookSearcherComponent} from '../../../../features/book/components/book-s
 import {AsyncPipe, NgClass, NgStyle} from '@angular/common';
 import {NotificationEventService} from '../../../websocket/notification-event.service';
 import {Button} from 'primeng/button';
-import {StyleClass} from 'primeng/styleclass';
 import {Divider} from 'primeng/divider';
 import {ThemeConfiguratorComponent} from '../theme-configurator/theme-configurator.component';
 import {AuthService} from '../../../service/auth.service';
@@ -71,7 +70,6 @@ import {selectTopbarMetadataPhase} from './topbar-metadata-phase.util';
     BookSearcherComponent,
     Button,
     ThemeConfiguratorComponent,
-    StyleClass,
     NgClass,
     Divider,
     AsyncPipe,
@@ -82,7 +80,6 @@ import {selectTopbarMetadataPhase} from './topbar-metadata-phase.util';
     Dialog,
     TranslocoDirective,
     AppSidebarComponent,
-    Popover,
     ResizableDividerDirective,
     AiSearchDialogComponent,
   ],
@@ -105,6 +102,7 @@ export class AppTopBarComponent implements OnDestroy {
   @ViewChild('mobileMenu') mobileMenuPop: Popover | undefined;
   @ViewChild('notificationPopover') notificationPopover: Popover | undefined;
   @ViewChild('notificationPopoverMobile') notificationPopoverMobile: Popover | undefined;
+  @ViewChild('themePopover') themePopover: Popover | undefined;
 
   isMenuVisible = true;
   mobileSearchVisible = false;
@@ -173,6 +171,7 @@ export class AppTopBarComponent implements OnDestroy {
   private mobileSearchBackHandle: MobileBackHandle | null = null;
   private metadataFetchLogBackHandle: MobileBackHandle | null = null;
   private mobileNotificationBackHandle: MobileBackHandle | null = null;
+  private themePopoverBackHandle: MobileBackHandle | null = null;
 
   activeLang = '';
   langMenuItems: MenuItem[] = [];
@@ -409,7 +408,7 @@ export class AppTopBarComponent implements OnDestroy {
         takeUntil(this.destroy$)
       )
       .subscribe((event) => {
-        this.closeMobileSearch();
+        this.closeMobileSearch(false);
         this.closeMobileTopbarPopoversForNavigation();
         this.updateMobileBookFilterTriggerVisibility((event as NavigationStart).url);
       });
@@ -432,6 +431,10 @@ export class AppTopBarComponent implements OnDestroy {
     this.clearMobileSearchMaskTimer();
     this.metadataFetchLogBackHandle?.release(false);
     this.metadataFetchLogBackHandle = null;
+    this.mobileNotificationBackHandle?.release(false);
+    this.mobileNotificationBackHandle = null;
+    this.themePopoverBackHandle?.release(false);
+    this.themePopoverBackHandle = null;
 
     if (this.ref) this.ref.close();
     clearTimeout(this.eventTimer);
@@ -441,6 +444,7 @@ export class AppTopBarComponent implements OnDestroy {
     clearTimeout(this.metadataFetchDismissTimer);
     clearTimeout(this.topbarIsbnFailedTimer);
     clearTimeout(this.writeDismissTimer);
+    clearTimeout(this.aiSearchSingleDismissTimer);
 
     this.searchActiveSub?.unsubscribe();
     this.searchErrorSub?.unsubscribe();
@@ -493,12 +497,12 @@ export class AppTopBarComponent implements OnDestroy {
     queueMicrotask(() => this.mobileBookSearcher?.focusInput());
   }
 
-  closeMobileSearch(): void {
+  closeMobileSearch(removeHistoryEntry = true): void {
     this.clearMobileSearchMaskTimer();
     this.mobileSearchDismissableMask = false;
     this.mobileBookSearcher?.blurInput();
     this.mobileSearchVisible = false;
-    this.mobileSearchBackHandle?.release();
+    this.mobileSearchBackHandle?.release(removeHistoryEntry);
     this.mobileSearchBackHandle = null;
   }
 
@@ -627,6 +631,20 @@ export class AppTopBarComponent implements OnDestroy {
     this.mobileOverflowBackHandle = null;
   }
 
+  onThemePopoverShow(): void {
+    if (this.themePopoverBackHandle) {
+      return;
+    }
+    this.themePopoverBackHandle = this.mobileBackNavigation.register(() => {
+      this.themePopover?.hide();
+    });
+  }
+
+  onThemePopoverHide(): void {
+    this.themePopoverBackHandle?.release();
+    this.themePopoverBackHandle = null;
+  }
+
   private closeMobileTopbarPopoversForNavigation(): void {
     this.mobileSidebarBackHandle?.release(false);
     this.mobileSidebarBackHandle = null;
@@ -634,12 +652,17 @@ export class AppTopBarComponent implements OnDestroy {
     this.mobileDirectoryBackHandle = null;
     this.mobileOverflowBackHandle?.release(false);
     this.mobileOverflowBackHandle = null;
+    this.mobileNotificationBackHandle?.release(false);
+    this.mobileNotificationBackHandle = null;
+    this.themePopoverBackHandle?.release(false);
+    this.themePopoverBackHandle = null;
 
     this.mobileSidebarPop?.hide();
     this.mobileDirPop?.hide();
     this.mobileMenuPop?.hide();
     this.notificationPopover?.hide();
     this.notificationPopoverMobile?.hide();
+    this.themePopover?.hide();
     this.mobileDirectoryPopoverOpen = false;
   }
 

@@ -108,7 +108,8 @@
     "showMore": "Show more",
     "showLess": "Show less",
     "booksBy": "Books by {{ name }}",
-    "noBooksFound": "No books found for this author."
+    "noBooksFound": "No books found for this author.",
+    "selected": "selected"
   },
   "photoSearch": {
     "queryLabel": "Author Name",
