@@ -1,8 +1,8 @@
-import {Component, CUSTOM_ELEMENTS_SCHEMA, DoCheck, HostListener, inject, OnDestroy, OnInit} from '@angular/core';
+import {Component, CUSTOM_ELEMENTS_SCHEMA, DoCheck, HostListener, inject, NgZone, OnDestroy, OnInit} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {Observable, of, Subject, throwError} from 'rxjs';
 import {catchError, map, switchMap, takeUntil, tap} from 'rxjs/operators';
-import {MessageService} from 'primeng/api';
+import {BookMark} from '../../../shared/service/book-mark.service';
 import {ReaderLoaderService} from './core/loader.service';
 import {ReaderViewManagerService} from './core/view-manager.service';
 import {ReaderStateService} from './state/reader-state.service';
@@ -79,7 +79,6 @@ type EbookMobileSurface =
   ],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
   providers: [
-    MessageService,
     ReaderLoaderService,
     ReaderViewManagerService,
     ReaderStateService,
@@ -113,7 +112,10 @@ export class EbookReaderComponent implements OnInit, OnDestroy, DoCheck {
   private readonly t = inject(TranslocoService);
   private writeProgressService = inject(WriteProgressService);
   private readonly mobileUx = inject(MobileUxService);
+  private readonly ngZone = inject(NgZone);
   private readerBrowserZoomLocked = false;
+  private latestBookmarks: BookMark[] = [];
+  private removeMouseMoveListener: (() => void) | null = null;
 
   public sidebarService = inject(ReaderSidebarService);
   public leftSidebarService = inject(ReaderLeftSidebarService);
@@ -166,10 +168,27 @@ export class EbookReaderComponent implements OnInit, OnDestroy, DoCheck {
     this.syncFullscreenFromBrowser();
     this.visibilityManager = new ReaderHeaderFooterVisibilityManager(window.innerHeight);
     this.visibilityManager.onStateChange((state) => {
-      this.headerVisible = state.headerVisible;
-      this.headerService.setForceVisible(state.headerVisible);
-      this.forceNavbarVisible = state.footerVisible;
+      this.ngZone.run(() => {
+        this.headerVisible = state.headerVisible;
+        this.headerService.setForceVisible(state.headerVisible);
+        this.forceNavbarVisible = state.footerVisible;
+      });
     });
+
+    this.ngZone.runOutsideAngular(() => {
+      const onMouseMove = (event: MouseEvent) => {
+        this.visibilityManager.handleMouseMove(event.clientY);
+      };
+      document.addEventListener('mousemove', onMouseMove, {passive: true});
+      this.removeMouseMoveListener = () => document.removeEventListener('mousemove', onMouseMove);
+    });
+
+    this.sidebarService.bookmarks$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(bookmarks => {
+        this.latestBookmarks = bookmarks;
+        this.updateBookmarkIndicator();
+      });
 
     this.selectionService.state$
       .pipe(takeUntil(this.destroy$))
@@ -243,6 +262,16 @@ export class EbookReaderComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   ngOnDestroy(): void {
+    if (this.relocateTimeout) {
+      clearTimeout(this.relocateTimeout);
+      this.relocateTimeout = null;
+    }
+    if (this.sectionFractionsTimeout) {
+      clearTimeout(this.sectionFractionsTimeout);
+      this.sectionFractionsTimeout = null;
+    }
+    this.removeMouseMoveListener?.();
+    this.removeMouseMoveListener = null;
     this.unlockReaderBrowserZoomIfNeeded();
     this.removeFullscreenChangeListener?.();
     this.removeFullscreenChangeListener = null;
@@ -392,7 +421,6 @@ export class EbookReaderComponent implements OnInit, OnDestroy, DoCheck {
             this.leftSidebarService.initialize(this.bookId, this.destroy$);
             this.noteService.initialize(this.bookId, this.destroy$);
           }),
-          switchMap(() => this.viewManager.getMetadata()),
           switchMap(() => {
             if (!this.hasLoadedOnce) {
               this.hasLoadedOnce = true;
@@ -520,14 +548,10 @@ export class EbookReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   private updateBookmarkIndicator(): void {
     const currentCfi = this.progressService.currentCfi;
-    this.sidebarService.bookmarks$
-      .pipe(takeUntil(this.destroy$))
-      .subscribe(bookmarks => {
-        this.isCurrentCfiBookmarked = currentCfi
-          ? bookmarks.some(b => b.cfi === currentCfi)
-          : false;
-        this.headerService.setCurrentCfiBookmarked(this.isCurrentCfiBookmarked);
-      });
+    this.isCurrentCfiBookmarked = currentCfi
+      ? this.latestBookmarks.some(b => b.cfi === currentCfi)
+      : false;
+    this.headerService.setCurrentCfiBookmarked(this.isCurrentCfiBookmarked);
   }
 
   private applyStyles(): void {
@@ -561,11 +585,6 @@ export class EbookReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   private toggleHeaderNavbarPinned(): void {
     this.visibilityManager.togglePinned();
-  }
-
-  @HostListener('document:mousemove', ['$event'])
-  onMouseMove(event: MouseEvent): void {
-    this.visibilityManager.handleMouseMove(event.clientY);
   }
 
   @HostListener('document:mouseleave', ['$event'])

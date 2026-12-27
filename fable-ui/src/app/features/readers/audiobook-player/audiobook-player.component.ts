@@ -87,6 +87,11 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   buffered = 0;
 
   private savedPosition = 0;
+  private progressLoaded = false;
+  private progressDirty = false;
+  private progressSavedOnClose = false;
+  private pendingCanPlayListener: (() => void) | null = null;
+  private loadAudiobookSub?: import('rxjs').Subscription;
 
   currentTrackIndex = 0;
   audioSrc = '';
@@ -169,7 +174,11 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       clearTimeout(this.seekDebounceTimeout);
     }
 
-    this.saveProgress();
+    if (!this.progressSavedOnClose) {
+      this.saveProgress();
+    }
+
+    this.teardownAudioAndMediaSession();
 
     if (this.audiobookSessionService.isSessionActive()) {
       this.audiobookSessionService.endSession(Math.round(this.currentTime * 1000));
@@ -207,10 +216,14 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private loadAudiobook(): void {
+    this.loadAudiobookSub?.unsubscribe();
     this.resetState();
     this.isLoading = true;
 
-    this.audiobookService.getAudiobookInfo(this.bookId).subscribe({
+    const bookType = this.route.snapshot.queryParamMap.get('bookType') ?? undefined;
+    this.loadAudiobookSub = this.audiobookService.getAudiobookInfo(this.bookId, bookType)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
       next: (info) => {
         this.audiobookInfo = info;
         if (info.folderBased && info.tracks && info.tracks.length > 0) {
@@ -286,6 +299,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
           if (this.savedPosition > 0) {
             this.currentTime = this.savedPosition;
           }
+          this.progressLoaded = true;
         },
         error: () => {
           // Non-critical - audiobook can still play without book details
@@ -320,12 +334,16 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
 
   private resetState(): void {
     this.stopProgressSaveInterval();
+    this.teardownAudioAndMediaSession();
 
     this.isPlaying = false;
     this.currentTime = 0;
     this.duration = 0;
     this.buffered = 0;
     this.savedPosition = 0;
+    this.progressLoaded = false;
+    this.progressDirty = false;
+    this.progressSavedOnClose = false;
     this.currentTrackIndex = 0;
     this.audioSrc = '';
     this.audioLoading = false;
@@ -335,6 +353,60 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     this.sidebarClosing = false;
     this.coverUrl = undefined;
     this.bookCoverUrl = undefined;
+  }
+
+  private clearPendingCanPlayListener(): void {
+    if (this.pendingCanPlayListener) {
+      this.audioElement?.nativeElement?.removeEventListener('canplay', this.pendingCanPlayListener);
+      this.pendingCanPlayListener = null;
+    }
+  }
+
+  private teardownAudioAndMediaSession(): void {
+    this.clearPendingCanPlayListener();
+    const audio = this.audioElement?.nativeElement;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      const actions: MediaSessionAction[] = [
+        'play', 'pause', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack', 'seekto'
+      ];
+      for (const action of actions) {
+        try {
+          navigator.mediaSession.setActionHandler(action, null);
+        } catch {
+          // Unsupported action — ignore
+        }
+      }
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+    }
+  }
+
+  private playWhenAudioCanPlay(onReady: (audio: HTMLAudioElement) => void): void {
+    const audio = this.audioElement?.nativeElement;
+    if (!audio) return;
+    this.clearPendingCanPlayListener();
+    const listener = () => {
+      this.clearPendingCanPlayListener();
+      onReady(audio);
+    };
+    this.pendingCanPlayListener = listener;
+    audio.addEventListener('canplay', listener);
+  }
+
+  private safePlay(audio: HTMLAudioElement): void {
+    const playResult = audio.play();
+    if (playResult && typeof playResult.catch === 'function') {
+      playResult.catch(() => {
+        this.isPlaying = false;
+        this.stopProgressSaveInterval();
+        this.updateMediaSessionPlaybackState();
+      });
+    }
   }
 
   onAudioLoaded(): void {
@@ -363,6 +435,10 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       const previousChapterIndex = this.getCurrentChapterIndex();
       if (!this.isSeeking) {
         this.currentTime = audio.currentTime;
+        if (this.isPlaying) {
+          this.progressLoaded = true;
+          this.progressDirty = true;
+        }
       }
 
       this.audiobookSessionService.updatePosition(
@@ -391,11 +467,17 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
 
   onAudioEnded(): void {
     if (this.audiobookInfo.folderBased && this.audiobookInfo.tracks) {
+      if (this.sleepTimerActive && this.sleepTimerEndOfChapter) {
+        this.triggerSleepTimerStop();
+        return;
+      }
       if (this.currentTrackIndex < this.audiobookInfo.tracks.length - 1) {
         this.nextTrack();
       } else {
         this.isPlaying = false;
         this.stopProgressSaveInterval();
+        this.progressLoaded = true;
+        this.progressDirty = true;
         this.saveProgress();
         this.updateMediaSessionPlaybackState();
         this.audiobookSessionService.pauseSession(Math.round(this.currentTime * 1000));
@@ -403,6 +485,8 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     } else {
       this.isPlaying = false;
       this.stopProgressSaveInterval();
+      this.progressLoaded = true;
+      this.progressDirty = true;
       this.saveProgress();
       this.updateMediaSessionPlaybackState();
       this.audiobookSessionService.pauseSession(Math.round(this.currentTime * 1000));
@@ -496,10 +580,11 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       audio.load();
 
       // Wait for enough data to play
-      const playWhenReady = () => {
-        audio.removeEventListener('canplay', playWhenReady);
-        audio.play();
+      this.playWhenAudioCanPlay((el) => {
+        this.safePlay(el);
         this.isPlaying = true;
+        this.progressLoaded = true;
+        this.progressDirty = true;
         this.startProgressSaveInterval();
         this.updateMediaSessionPlaybackState();
         if (this.audiobookSessionService.isSessionActive()) {
@@ -513,8 +598,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
             this.audiobookInfo?.folderBased ? this.currentTrackIndex : undefined
           );
         }
-      };
-      audio.addEventListener('canplay', playWhenReady);
+      });
       return;
     }
 
@@ -524,7 +608,9 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       this.saveProgress();
       this.audiobookSessionService.pauseSession(Math.round(this.currentTime * 1000));
     } else {
-      audio.play();
+      this.safePlay(audio);
+      this.progressLoaded = true;
+      this.progressDirty = true;
       this.startProgressSaveInterval();
       if (this.audiobookSessionService.isSessionActive()) {
         this.audiobookSessionService.resumeSession(Math.round(this.currentTime * 1000));
@@ -547,6 +633,14 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       const seekTime = event.value as number;
       this.isSeeking = true;
       this.currentTime = seekTime;
+      this.progressLoaded = true;
+      this.progressDirty = true;
+
+      if (!this.audioInitialized) {
+        this.savedPosition = seekTime;
+        this.isSeeking = false;
+        return;
+      }
 
       if (this.seekDebounceTimeout) {
         clearTimeout(this.seekDebounceTimeout);
@@ -563,10 +657,15 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
 
   seekRelative(seconds: number): void {
     const audio = this.audioElement?.nativeElement;
-    if (audio) {
-      const newTime = Math.max(0, Math.min(this.duration, audio.currentTime + seconds));
+    const baseTime = this.audioInitialized && audio ? audio.currentTime : this.currentTime;
+    const newTime = Math.max(0, Math.min(this.duration, baseTime + seconds));
+    this.currentTime = newTime;
+    this.progressLoaded = true;
+    this.progressDirty = true;
+    if (this.audioInitialized && audio) {
       audio.currentTime = newTime;
-      this.currentTime = newTime;
+    } else {
+      this.savedPosition = newTime;
     }
   }
 
@@ -613,11 +712,13 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       this.loadTrack(this.currentTrackIndex - 1);
       this.currentTime = 0;
       this.savedPosition = 0;
+      this.progressLoaded = true;
+      this.progressDirty = true;
       if (this.isPlaying) {
-        setTimeout(() => {
-          this.audioElement?.nativeElement?.play();
+        this.playWhenAudioCanPlay((el) => {
+          this.safePlay(el);
           this.updateMediaSessionMetadata();
-        }, 100);
+        });
       }
     }
   }
@@ -627,11 +728,13 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       this.loadTrack(this.currentTrackIndex + 1);
       this.currentTime = 0;
       this.savedPosition = 0;
+      this.progressLoaded = true;
+      this.progressDirty = true;
       if (this.isPlaying) {
-        setTimeout(() => {
-          this.audioElement?.nativeElement?.play();
+        this.playWhenAudioCanPlay((el) => {
+          this.safePlay(el);
           this.updateMediaSessionMetadata();
-        }, 100);
+        });
       }
     }
   }
@@ -641,6 +744,8 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     this.audioSrc = this.audiobookService.getTrackStreamUrl(this.bookId, track.index);
     this.currentTime = 0;
     this.savedPosition = 0;
+    this.progressLoaded = true;
+    this.progressDirty = true;
     this.buffered = 0;
     const trackInfo = this.audiobookInfo.tracks?.[track.index];
     if (trackInfo?.durationMs) {
@@ -654,23 +759,22 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       this.audioInitialized = true;
       audio.src = this.audioSrc;
       audio.load();
+      this.playWhenAudioCanPlay((el) => {
+        this.safePlay(el);
+        this.isPlaying = true;
+        this.startProgressSaveInterval();
+        this.updateMediaSessionMetadata();
+        this.updateMediaSessionPlaybackState();
+        if (this.audiobookSessionService.isSessionActive()) {
+          this.audiobookSessionService.resumeSession(0);
+        } else {
+          this.audiobookSessionService.startSession(
+            this.bookId, 0, this.playbackRate,
+            this.audiobookInfo?.bookFileId, track.index
+          );
+        }
+      });
     }
-
-    setTimeout(() => {
-      this.audioElement?.nativeElement?.play();
-      this.isPlaying = true;
-      this.startProgressSaveInterval();
-      this.updateMediaSessionMetadata();
-      this.updateMediaSessionPlaybackState();
-      if (this.audiobookSessionService.isSessionActive()) {
-        this.audiobookSessionService.resumeSession(0);
-      } else {
-        this.audiobookSessionService.startSession(
-          this.bookId, 0, this.playbackRate,
-          this.audiobookInfo?.bookFileId, track.index
-        );
-      }
-    }, 100);
   }
 
   selectChapter(chapter: AudiobookChapter): void {
@@ -794,7 +898,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private saveProgress(): void {
-    if (!this.audiobookInfo) return;
+    if (!this.audiobookInfo || !this.progressLoaded || !this.progressDirty) return;
 
     const totalDuration = this.getTotalDuration();
     const currentPosition = this.getCurrentTotalPosition();
@@ -810,6 +914,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       percentage: Math.round(percentage * 10) / 10
     };
 
+    this.progressDirty = false;
     this.audiobookService.saveProgress(
       this.bookId,
       progress,
@@ -859,7 +964,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   onCoverError(): void {
     // Fallback chain: stored audiobook cover -> embedded cover -> book cover
     const embeddedCoverUrl = this.audiobookService.getEmbeddedCoverUrl(this.bookId);
-    if (this.coverUrl && !this.coverUrl.includes('/audiobook/') && this.coverUrl !== this.bookCoverUrl) {
+    if (this.coverUrl && !this.coverUrl.includes('/audiobooks/') && this.coverUrl !== embeddedCoverUrl && this.coverUrl !== this.bookCoverUrl) {
       // First fallback: try embedded cover from file
       this.coverUrl = embeddedCoverUrl;
     } else if (this.coverUrl !== this.bookCoverUrl) {
@@ -910,6 +1015,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   closeReader(): void {
+    this.progressSavedOnClose = true;
     this.saveProgress();
     if (this.audiobookSessionService.isSessionActive()) {
       this.audiobookSessionService.endSession(Math.round(this.currentTime * 1000));

@@ -113,6 +113,8 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   private annotationSaveSubject = new Subject<void>();
   private annotationSaveSubscription!: Subscription;
   private annotationsLoaded = false;
+  private annotationsDirty = false;
+  private hasDirtyProgress = false;
 
   // Bookmark state
   isCurrentPageBookmarked = false;
@@ -270,11 +272,24 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   onPageChange(page: number): void {
     if (page !== this.page) {
       this.page = page;
+      this.hasDirtyProgress = true;
       this.updateBookmarkState();
       this.updateProgress();
       const percentage = this.totalPages > 0 ? Math.round((this.page / this.totalPages) * 1000) / 10 : 0;
       this.readingSessionService.updateProgress(this.page.toString(), percentage);
     }
+  }
+
+  private navigateToPage(targetPage: number): void {
+    if (!Number.isFinite(targetPage) || targetPage < 1 || targetPage === this.page) {
+      return;
+    }
+    this.page = targetPage;
+    this.hasDirtyProgress = true;
+    this.updateBookmarkState();
+    this.updateProgress();
+    const percentage = this.totalPages > 0 ? Math.round((this.page / this.totalPages) * 1000) / 10 : 0;
+    this.readingSessionService.updateProgress(this.page.toString(), percentage);
   }
 
   onZoomChange(zoom: ZoomType): void {
@@ -302,7 +317,10 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   }
 
   updateProgress(): void {
-    const percentage = this.totalPages > 0 ? Math.round((this.page / this.totalPages) * 1000) / 10 : 0;
+    if (!this.bookId || this.totalPages <= 0 || !Number.isFinite(this.page) || this.page < 1) {
+      return;
+    }
+    const percentage = Math.round((this.page / this.totalPages) * 1000) / 10;
     this.bookService.savePdfProgress(this.bookId, this.page, percentage, this.bookFileId).subscribe();
   }
 
@@ -331,6 +349,7 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
 
   onAnnotationEditorEvent(): void {
     if (this.annotationsLoaded) {
+      this.annotationsDirty = true;
       this.annotationSaveSubject.next();
     }
   }
@@ -373,7 +392,9 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
     if (this.appSettingsSubscription) {
       this.appSettingsSubscription.unsubscribe();
     }
-    this.updateProgress();
+    if (this.hasDirtyProgress) {
+      this.updateProgress();
+    }
     this.unlockReaderBrowserZoomIfNeeded();
     this.destroyTouchNavigation();
     this.destroyResizeListener();
@@ -492,14 +513,12 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   }
 
   onSidebarPageSelect(pageNumber: number): void {
-    this.page = pageNumber;
-    this.updateBookmarkState();
+    this.navigateToPage(pageNumber);
     this.closeSidebar();
   }
 
   onSidebarBookmarkSelect(pageNumber: number): void {
-    this.page = pageNumber;
-    this.updateBookmarkState();
+    this.navigateToPage(pageNumber);
     this.closeSidebar();
   }
 
@@ -581,13 +600,20 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   private loadAnnotations(): void {
     this.pdfAnnotationService.getAnnotations(this.bookId).subscribe({
       next: (response) => {
-        if (response?.data) {
-          const annotations = JSON.parse(response.data);
-          for (const annotation of annotations) {
-            this.pdfViewerService.addEditorAnnotation(annotation);
+        try {
+          if (response?.data) {
+            const annotations = JSON.parse(response.data);
+            if (Array.isArray(annotations)) {
+              for (const annotation of annotations) {
+                this.pdfViewerService.addEditorAnnotation(annotation);
+              }
+            }
           }
+        } catch (err) {
+          console.error('Failed to parse PDF annotations:', err);
+        } finally {
+          this.annotationsLoaded = true;
         }
-        this.annotationsLoaded = true;
       },
       error: () => {
         this.annotationsLoaded = true;
@@ -596,15 +622,16 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   }
 
   private persistAnnotations(): void {
-    if (!this.annotationsLoaded || !this.bookId) {
+    if (!this.annotationsLoaded || !this.annotationsDirty || !this.bookId) {
       return;
     }
     const serialized = this.pdfViewerService.getSerializedAnnotations();
-    if (serialized && serialized.length > 0) {
-      const cleaned = serialized.map(({id: _id, ...rest}: EditorAnnotation) => rest);
-      const data = JSON.stringify(cleaned);
-      this.pdfAnnotationService.saveAnnotations(this.bookId, data).subscribe();
-    }
+    const cleaned = Array.isArray(serialized)
+      ? serialized.map(({id: _id, ...rest}: EditorAnnotation) => rest)
+      : [];
+    this.annotationsDirty = false;
+    const data = JSON.stringify(cleaned);
+    this.pdfAnnotationService.saveAnnotations(this.bookId, data).subscribe();
   }
 
   onAnnotationLayerRendered(event: unknown): void {
@@ -699,8 +726,7 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
         this.zone.run(() => {
           const step = this.getPageStep();
           if (this.page > 1) {
-            this.page = Math.max(1, this.page - step);
-            this.updateBookmarkState();
+            this.navigateToPage(Math.max(1, this.page - step));
           }
         });
       },
@@ -708,8 +734,7 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
         this.zone.run(() => {
           const step = this.getPageStep();
           if (this.page < this.totalPages) {
-            this.page = Math.min(this.totalPages, this.page + step);
-            this.updateBookmarkState();
+            this.navigateToPage(Math.min(this.totalPages, this.page + step));
           }
         });
       },

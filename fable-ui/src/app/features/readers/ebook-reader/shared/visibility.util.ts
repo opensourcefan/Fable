@@ -81,6 +81,9 @@ export class ReaderHeaderFooterVisibilityManager {
   }
 
   private updateVisibility(): void {
+    const prevHeaderVisible = this.headerVisible;
+    const prevFooterVisible = this.footerVisible;
+
     if (
       this.mouseY <= this.HEADER_TRIGGER_ZONE ||
       (this.mouseY <= this.HEADER_STICKY_ZONE && this.headerVisible) ||
@@ -102,7 +105,9 @@ export class ReaderHeaderFooterVisibilityManager {
       this.setFooterVisible(this.isPinned);
     }
 
-    this.notifyStateChange();
+    if (this.headerVisible !== prevHeaderVisible || this.footerVisible !== prevFooterVisible) {
+      this.notifyStateChange();
+    }
   }
 
   private setHeaderVisible(visible: boolean): void {

@@ -66,9 +66,14 @@ export class EpubCustomFontService {
     return this.customFonts.find(f => f.id === fontId);
   }
 
+  private static readonly CUSTOM_FONTS_STYLE_ID = 'fable-epub-custom-fonts';
+
   cleanup(): void {
     this.customFontBlobUrls.forEach(url => URL.revokeObjectURL(url));
     this.customFontBlobUrls.clear();
+    if (typeof document !== 'undefined') {
+      document.getElementById(EpubCustomFontService.CUSTOM_FONTS_STYLE_ID)?.remove();
+    }
   }
 
   sanitizeFontName(fontName: string): string {
@@ -112,12 +117,20 @@ export class EpubCustomFontService {
     return css;
   }
 
-  injectCustomFontsStylesheet(renderer: Renderer2, document: Document): void {
+  injectCustomFontsStylesheet(renderer: Renderer2, doc: Document): void {
     const css = this.generateCustomFontsStylesheet();
-    if (css) {
-      const styleEl = renderer.createElement('style');
-      styleEl.textContent = css;
-      renderer.appendChild(document.head, styleEl);
+    const existing = doc.getElementById(EpubCustomFontService.CUSTOM_FONTS_STYLE_ID);
+    if (!css) {
+      existing?.remove();
+      return;
     }
+    if (existing) {
+      existing.textContent = css;
+      return;
+    }
+    const styleEl = renderer.createElement('style');
+    styleEl.id = EpubCustomFontService.CUSTOM_FONTS_STYLE_ID;
+    styleEl.textContent = css;
+    renderer.appendChild(doc.head, styleEl);
   }
 }
