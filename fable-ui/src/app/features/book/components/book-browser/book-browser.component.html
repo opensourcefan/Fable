@@ -45,58 +45,13 @@
                   } @else if (entityType === EntityType.NOT_SHELFED) {
                     {{ (isFilterActive || hasSearchTerm) ? t('labels.unshelvedBooksFiltered') : t('labels.unshelvedBooks') }}
                   } @else if (entityType === EntityType.STAGING) {
-                    {{ t('labels.stagingBooks') }}
+                    {{ (isFilterActive || hasSearchTerm) ? t('labels.stagingBooksFiltered') : t('labels.stagingBooks') }}
                   } @else {
                     {{ entityType }}: {{ (entity$ | async)?.name }}{{ (isFilterActive || hasSearchTerm) ? ' ' + t('labels.filteredSuffix') : '' }}
                   }
                 </p>
-                @if (canShowStagingTriageChrome) {
-                  <div class="staging-triage-tabs" role="tablist" [attr.aria-label]="t('labels.stagingTriage')">
-                    <button
-                      type="button"
-                      role="tab"
-                      class="staging-triage-tab staging-triage-tab--staged"
-                      [class.staging-triage-tab--active]="stagingTriageMode === 'staging'"
-                      [attr.aria-selected]="stagingTriageMode === 'staging'"
-                      (click)="setStagingTriageMode('staging')">
-                      <span class="staging-triage-label">{{ t('labels.stagingTab') }}</span>
-                      <span class="staging-triage-badge">{{ stagingInboxCount }}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      class="staging-triage-tab staging-triage-tab--review"
-                      [class.staging-triage-tab--active]="stagingTriageMode === 'review'"
-                      [attr.aria-selected]="stagingTriageMode === 'review'"
-                      [disabled]="pendingReviewCount === 0"
-                      (click)="setStagingTriageMode('review')">
-                      <span class="staging-triage-label">{{ t('labels.reviewTab') }}</span>
-                      <span class="staging-triage-badge">{{ pendingReviewCount }}</span>
-                    </button>
-                    <span class="staging-triage-separator" aria-hidden="true"></span>
-                    <button
-                      type="button"
-                      role="tab"
-                      class="staging-triage-tab staging-triage-tab--completed"
-                      [class.staging-triage-tab--active]="stagingTriageMode === 'completed'"
-                      [attr.aria-selected]="stagingTriageMode === 'completed'"
-                      [disabled]="stagingCompletedCount === 0"
-                      (click)="setStagingTriageMode('completed')">
-                      <span class="staging-triage-label">{{ t('labels.completedTab') }}</span>
-                      <span class="staging-triage-badge">{{ stagingCompletedCount }}</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="staging-triage-tab staging-triage-tab--release"
-                      [disabled]="selectedCount === 0"
-                      (click)="releaseFromStaging()"
-                      [attr.aria-label]="t('tooltip.releaseFromStaging')"
-                      [pTooltip]="t('tooltip.releaseFromStaging')"
-                      tooltipPosition="top">
-                      <i class="pi pi-check" aria-hidden="true"></i>
-                      <span class="staging-triage-label">{{ t('labels.release') }}</span>
-                    </button>
-                  </div>
+                @if (canShowStagingTriageChrome && !isMobile) {
+                  <ng-container *ngTemplateOutlet="stagingTriageTabs"></ng-container>
                 }
                 @if (entityType !== EntityType.STAGING && entityOptions && entityOptions.length > 0) {
                   <div class="entity-menu-wrapper">
@@ -618,6 +573,10 @@
         </div>
       </div>
 
+      @if (canShowStagingTriageChrome && isMobile) {
+        <ng-container *ngTemplateOutlet="stagingTriageTabs"></ng-container>
+      }
+
       @if (userService.userState$ | async; as userState) {
         <div class="selection-action-panel" [class.panel-hidden]="!isSelectionActionPanelOpen">
           <div class="selection-panel-content">
@@ -731,7 +690,7 @@
                       tooltipPosition="top">
                     </p-button>
                   }
-                  @if (aiSearchEnabled && (userState.user!.permissions.canManageLibrary || userState.user!.permissions.admin)) {
+                  @if ((aiSearchEnabled || aiPanelDetectionEnabled) && (userState.user!.permissions.canManageLibrary || userState.user!.permissions.admin)) {
                     <div class="more-actions-wrapper">
                       <p-button
                         outlined="true"
@@ -739,7 +698,7 @@
                         severity="info"
                         (click)="aiSearchMenu.toggle($event)"
                         [disabled]="selectedCount === 0"
-                        [pTooltip]="'AI Search Actions'"
+                        [pTooltip]="aiSearchEnabled && aiPanelDetectionEnabled ? 'AI Actions' : (aiPanelDetectionEnabled ? 'AI Panel Actions' : 'AI Search Actions')"
                         tooltipPosition="top">
                       </p-button>
                       <p-tieredMenu #aiSearchMenu [model]="aiSearchMenuItems" [popup]="true" appendTo="body" styleClass="footer-menu"/>
@@ -866,7 +825,7 @@
           @if (bookState?.error) {
             <div class="no-books-container">
               <p class="no-books-text">
-                {{ entityType === EntityType.LIBRARY ? t('labels.failedLibrary') : t('labels.failedShelf') }}
+                {{ entityType === EntityType.LIBRARY ? t('labels.failedLibrary') : (entityType === EntityType.STAGING ? t('labels.failedStaging') : t('labels.failedShelf')) }}
               </p>
             </div>
           }
@@ -880,7 +839,7 @@
           @if (!bookState?.error && bookState?.loaded && bookState?.books?.length === 0 && !isWaitingForDirectorySelection && activeDirFilterPath === null) {
             <div class="no-books-container">
               <p class="no-books-text">
-                {{ t('labels.noBooks') }}
+                {{ entityType === EntityType.STAGING ? t('labels.noStagingBooks') : t('labels.noBooks') }}
               </p>
             </div>
           }
@@ -897,6 +856,9 @@
                   [showSubtitle]="showSubtitles"
                   [forceFileNameTitle]="isDirectoryScopedView"
                   [pagedPilotActive]="isPagedPilotActive"
+                  [reviewActionEnabled]="entityType === EntityType.STAGING && stagingTriageMode === 'review'"
+                  [showStagingIsbnProblem]="entityType === EntityType.STAGING && stagingTriageMode === 'staging'"
+                  (reviewRequested)="openBookMetadataReview($event)"
                 ></app-book-table>
               }
               @if (currentViewMode === 'grid') {
@@ -981,4 +943,56 @@
   }
 
 </div>
+
+<ng-template #stagingTriageTabs>
+  <div
+    class="staging-triage-tabs"
+    [class.staging-triage-tabs--phone-row]="isMobile"
+    role="group"
+    [attr.aria-label]="t('labels.stagingTriage')">
+    <button
+      type="button"
+      class="staging-triage-tab staging-triage-tab--staged"
+      [class.staging-triage-tab--active]="stagingTriageMode === 'staging'"
+      [attr.aria-pressed]="stagingTriageMode === 'staging'"
+      (click)="setStagingTriageMode('staging')">
+      <span class="staging-triage-label">{{ t('labels.stagingTab') }}</span>
+      <span class="staging-triage-badge">{{ stagingInboxCount }}</span>
+    </button>
+    <button
+      type="button"
+      class="staging-triage-tab staging-triage-tab--review"
+      [class.staging-triage-tab--active]="stagingTriageMode === 'review'"
+      [attr.aria-pressed]="stagingTriageMode === 'review'"
+      [disabled]="pendingReviewCount === 0"
+      [pTooltip]="stagingTriageMode === 'review' ? t('tooltip.reviewTabOpenDialog') : t('tooltip.forReview')"
+      [tooltipDisabled]="isMobile || pendingReviewCount === 0"
+      tooltipPosition="top"
+      (click)="setStagingTriageMode('review')">
+      <span class="staging-triage-label">{{ t('labels.reviewTab') }}</span>
+      <span class="staging-triage-badge">{{ pendingReviewCount }}</span>
+    </button>
+    <span class="staging-triage-separator" aria-hidden="true"></span>
+    <button
+      type="button"
+      class="staging-triage-tab staging-triage-tab--completed"
+      [class.staging-triage-tab--active]="stagingTriageMode === 'completed'"
+      [attr.aria-pressed]="stagingTriageMode === 'completed'"
+      [disabled]="stagingCompletedCount === 0"
+      (click)="setStagingTriageMode('completed')">
+      <span class="staging-triage-label">{{ t('labels.completedTab') }}</span>
+      <span class="staging-triage-badge">{{ stagingCompletedCount }}</span>
+    </button>
+    <button
+      type="button"
+      class="staging-triage-tab staging-triage-tab--release"
+      [disabled]="selectedCount === 0"
+      (click)="releaseFromStaging()"
+      [attr.aria-label]="t('tooltip.releaseFromStaging')"
+      [pTooltip]="t('tooltip.releaseFromStaging')"
+      tooltipPosition="top">
+      <span class="staging-triage-label">{{ t('labels.release') }}</span>
+    </button>
+  </div>
+</ng-template>
 </ng-container>

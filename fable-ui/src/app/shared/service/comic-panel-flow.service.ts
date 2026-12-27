@@ -4,6 +4,7 @@ import {Observable, of, throwError} from 'rxjs';
 import {catchError, map} from 'rxjs/operators';
 
 import {API_CONFIG} from '../../core/config/api-config';
+import {AiBulkScanResponse} from '../model/ai-panel-scan-progress.model';
 
 export interface ComicPanelFlowResponse {
   data: string;
@@ -33,6 +34,13 @@ export class ComicPanelFlowService {
   scanPanelFlow(bookId: number, bookType?: string): Observable<ComicPanelFlowResponse> {
     return this.http.post<ComicPanelFlowResponse>(`${this.apiUrl}/book/${bookId}/scan`, {
       bookType: bookType ?? null
+    });
+  }
+
+  scanBooksPanelFlow(bookIds: number[], rescan = false): Observable<AiBulkScanResponse> {
+    return this.http.post<AiBulkScanResponse>(`${this.apiUrl}/scan-books`, {
+      bookIds,
+      rescan,
     });
   }
 

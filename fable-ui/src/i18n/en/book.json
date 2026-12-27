@@ -22,7 +22,9 @@
       "wipeMetadataMessage": "Are you sure you want to delete all metadata for {{ count }} selected book(s)?\n\nThis clears fetched metadata fields and cannot be undone.",
       "wipeMetadataHeader": "Delete Metadata",
       "restoreTitlesFromFilenamesMessage": "Restore missing titles from the primary filename for {{ count }} selected book(s)?\n\nOnly books with a blank, unlocked title and an available primary filename will be updated.",
-      "restoreTitlesFromFilenamesHeader": "Restore Titles From Filenames"
+      "restoreTitlesFromFilenamesHeader": "Restore Titles From Filenames",
+      "releaseHiddenHeader": "Release Selected Books",
+      "releaseHiddenMessage": "You have {{ count }} book(s) selected, including {{ hiddenCount }} outside the current view.\n\nRelease all {{ count }} selected book(s) from Staging?"
     },
     "toast": {
       "sortSavedSummary": "Sort Saved",
@@ -40,6 +42,8 @@
       "unshelveFailedDetail": "Failed to update books shelves",
       "releaseFromStagingSuccessDetail": "Books released from Staging",
       "releaseFromStagingFailedDetail": "Failed to release books from Staging",
+      "stagingTriageRefreshFailedSummary": "Staging Refresh Failed",
+      "stagingTriageRefreshFailedDetail": "Could not refresh Staging triage counts. Showing last known state.",
       "wipeMetadataSuccessDetail": "Metadata deleted for {{ count }} selected book(s).",
       "wipeMetadataFailedDetail": "Failed to delete metadata for the selected books.",
       "restoreTitlesFromFilenamesSuccessSummary": "Titles Restored",
@@ -65,7 +69,7 @@
       "stagingBooksFiltered": "Staging (Filtered)",
       "stagingTriage": "Staging triage",
       "stagingTab": "Staged",
-      "completedTab": "Completed",
+      "completedTab": "Done",
       "reviewTab": "Review",
       "stagingForReview": "For Review ({{ count }})",
       "forReview": "For Review ({{ count }})",
@@ -93,8 +97,10 @@
       "aiSearchOverlay": "AI Search overlay",
       "issueNumberOverlay": "Issue number overlay",
       "noBooks": "This collection has no books!",
+      "noStagingBooks": "No books in this Staging view!",
       "failedLibrary": "Failed to load library's books!",
       "failedShelf": "Failed to load shelf's books!",
+      "failedStaging": "Failed to load Staging books!",
       "activeFilters": "{{ count }} Active Filters",
       "rootFolder": "Root"
     },
@@ -102,6 +108,7 @@
       "dirExplorer": "Directory explorer",
       "clearFilters": "Clear applied filters",
       "forReview": "Show books awaiting metadata review",
+      "reviewTabOpenDialog": "Click again to open the metadata review dialog",
       "openMetadataReview": "Open metadata review dialog",
       "visibleColumns": "Visible columns",
       "displaySettings": "Display settings",
@@ -151,11 +158,16 @@
       "customFetch": "Custom Fetch",
       "regenerateCover": "Regenerate Cover (File)",
       "generateCustomCover": "Generate Custom Cover",
+      "releaseFromStaging": "Release from Staging",
+      "sendToStaging": "Send to Staging",
       "moreActions": "More Actions",
       "embedForAiSearch": "Embed for AI Search",
       "markForEmbedding": "Mark for embedding",
       "unmarkForEmbedding": "Unmark for embedding",
       "deleteAiSearchEmbeddings": "Delete AI Search Embeddings",
+      "scanAiPanels": "Scan AI Panels",
+      "rescanAiPanels": "Re-scan AI Panels",
+      "deleteAiPanelData": "Delete AI Panel Data",
       "organizeFile": "Organize File",
       "readStatus": "Read Status",
       "resetFableProgress": "Reset Reading Odyssey Progress",
@@ -175,7 +187,9 @@
       "largeFileHeader": "Large File Warning",
       "sendAnyway": "Send Anyway",
       "deleteAiSearchEmbeddingsMessage": "Are you sure you want to delete the AI Search embeddings for \"{{ title }}\"? This action will remove the ability to perform AI Search on this book.",
-      "deleteAiSearchEmbeddingsHeader": "Delete AI Search Embeddings"
+      "deleteAiSearchEmbeddingsHeader": "Delete AI Search Embeddings",
+      "deleteAiPanelDataMessage": "Are you sure you want to delete the saved AI panel scan data for \"{{ title }}\"?",
+      "deleteAiPanelDataHeader": "Delete AI Panel Data"
     },
     "toast": {
       "quickSendSuccessDetail": "The book sending has been scheduled.",
@@ -203,7 +217,17 @@
       "markAiSearchSuccessDetail": "Book successfully marked for AI Search embedding.",
       "unmarkAiSearchSuccessDetail": "Book successfully unmarked for AI Search embedding.",
       "deleteAiSearchEmbeddingsSuccessDetail": "AI Search embeddings deleted successfully for \"{{ title }}\".",
-      "deleteAiSearchEmbeddingsFailedDetail": "Failed to delete AI Search embeddings."
+      "deleteAiSearchEmbeddingsFailedDetail": "Failed to delete AI Search embeddings.",
+      "aiPanelSummary": "AI Panel Detection",
+      "scanAiPanelsStartedDetail": "Started AI panel scan for \"{{ title }}\".",
+      "scanAiPanelsBulkStartedDetail": "Started AI panel scan for {{ count }} selected comic(s).",
+      "scanAiPanelsFailedDetail": "Failed to start AI panel scan.",
+      "deleteAiPanelDataSuccessDetail": "AI panel scan data deleted for \"{{ title }}\".",
+      "deleteAiPanelDataFailedDetail": "Failed to delete AI panel scan data.",
+      "releaseFromStagingSuccessDetail": "Book released from Staging.",
+      "releaseFromStagingFailedDetail": "Failed to release book from Staging.",
+      "sendToStagingSuccessDetail": "Book sent to Staging.",
+      "sendToStagingFailedDetail": "Failed to send book to Staging."
     },
     "alt": {
       "cover": "Cover of {{ title }}",
@@ -283,7 +307,8 @@
       "clearContentRating": "Clear Content Rating",
       "removeFromAllShelves": "Remove from all shelves",
       "resetFableProgress": "Reset Reading Odyssey Progress",
-      "resetKOReaderProgress": "Reset KOReader Progress"
+      "resetKOReaderProgress": "Reset KOReader Progress",
+      "sendToStaging": "Send to Staging"
     },
     "confirm": {
       "autoFetchMetadataMessage": "Are you sure you want to Auto Fetch Metadata for {{ count }} book(s)? This will request external data and could overwrite unlocked fields.",
@@ -304,7 +329,9 @@
       "unshelveHeader": "Confirm Unshelve",
       "resetFableMessage": "Are you sure you want to reset Fable reading progress for {{ count }} book(s)?",
       "resetKOReaderMessage": "Are you sure you want to reset KOReader reading progress for {{ count }} book(s)?",
-      "resetHeader": "Confirm Reset"
+      "resetHeader": "Confirm Reset",
+      "sendToStagingMessage": "Send {{ count }} selected book(s) back to Staging for metadata triage?",
+      "sendToStagingHeader": "Send to Staging"
     },
     "toast": {
       "readStatusUpdatedSummary": "Read Status Updated",
@@ -330,7 +357,9 @@
       "fableProgressResetDetail": "Fable reading progress has been reset.",
       "koreaderProgressResetDetail": "KOReader reading progress has been reset.",
       "failedSummary": "Failed",
-      "progressResetFailedDetail": "Could not reset progress."
+      "progressResetFailedDetail": "Could not reset progress.",
+      "sendToStagingSuccessDetail": "Books sent to Staging",
+      "sendToStagingFailedDetail": "Failed to send books to Staging"
     },
     "loading": {
       "updatingReadStatus": "Updating read status for {{ count }} book(s)...",
@@ -340,7 +369,8 @@
       "clearingContentRating": "Clearing content rating for {{ count }} book(s)...",
       "removingFromShelves": "Removing {{ count }} book(s) from shelves...",
       "resettingFableProgress": "Resetting Fable progress for {{ count }} book(s)...",
-      "resettingKOReaderProgress": "Resetting KOReader progress for {{ count }} book(s)..."
+      "resettingKOReaderProgress": "Resetting KOReader progress for {{ count }} book(s)...",
+      "sendingToStaging": "Sending {{ count }} book(s) to Staging..."
     }
   },
   "shelfMenuService": {

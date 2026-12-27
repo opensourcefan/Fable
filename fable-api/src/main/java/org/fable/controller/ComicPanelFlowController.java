@@ -2,6 +2,7 @@ package org.fable.controller;
 
 import lombok.RequiredArgsConstructor;
 import org.fable.config.security.annotation.CheckBookAccess;
+import org.fable.model.dto.ai.AiBookPanelScanRequest;
 import org.fable.model.dto.ai.AiBulkScanRequest;
 import org.fable.model.dto.ai.AiBulkScanResponse;
 import org.fable.model.dto.ai.AiPanelFlowDirectoryScanStatus;
@@ -101,6 +102,15 @@ public class ComicPanelFlowController {
     public ResponseEntity<AiBulkScanResponse> scanMissingPanelFlow(@RequestBody(required = false) AiBulkScanRequest request) {
         AiBulkScanResponse response = comicPanelFlowService.startScanMissingPanelFlow(
                 request != null ? request.getLibraryPathIds() : null
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/scan-books")
+    public ResponseEntity<AiBulkScanResponse> scanBooksPanelFlow(@RequestBody(required = false) AiBookPanelScanRequest request) {
+        AiBulkScanResponse response = comicPanelFlowService.startScanBooksPanelFlow(
+                request != null ? request.getBookIds() : null,
+                request != null && request.isRescan()
         );
         return ResponseEntity.ok(response);
     }

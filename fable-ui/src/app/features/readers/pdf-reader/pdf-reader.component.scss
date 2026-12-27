@@ -172,6 +172,96 @@
   }
 }
 
+/* Phone Mode only: the desktop/tablet 1fr|auto|1fr grid + 56px nav buttons
+   overlap on ≤768 CSS widths (left/middle/right paint on top of each other).
+   Keep the same controls and 32px chrome height; switch to a non-overlapping
+   flex row and restore standard 28px nav hit targets. Desktop/tablet unchanged. */
+@media (max-width: 768px) {
+  ::ng-deep {
+    #toolbarViewer {
+      display: flex !important;
+      grid-template-columns: none !important;
+      justify-content: space-between !important;
+      gap: 0.25rem;
+      overflow-x: auto !important;
+      overflow-y: hidden !important;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      position: relative !important;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+    }
+
+    #toolbarViewerLeft,
+    #toolbarViewerRight {
+      flex: 0 0 auto !important;
+      justify-self: auto !important;
+      grid-column: auto !important;
+      min-width: 0;
+      z-index: 1;
+    }
+
+    /* True visual center for − / ⋯ / + so space-between cannot shove the cluster.
+       Do NOT use transform here: it creates a containing block for position:fixed,
+       which traps the zoom-fit dropdown inside the height-locked, overflow-y:hidden
+       toolbar (More works because it lives outside this middle cluster). */
+    .pdf-toolbar-middle {
+      position: absolute !important;
+      left: 0 !important;
+      right: 0 !important;
+      width: max-content;
+      margin-left: auto !important;
+      margin-right: auto !important;
+      justify-self: auto !important;
+      grid-column: auto !important;
+      flex: 0 0 auto !important;
+      min-width: 0;
+      gap: 0.15rem;
+      z-index: 2;
+      transform: none !important;
+    }
+
+    #toolbarViewerLeft button.toolbar-btn.toolbar-btn--wide {
+      width: 28px !important;
+      min-width: 28px !important;
+      flex: 0 0 28px !important;
+    }
+
+    /* Native ngx scale <select> is hiddenTinyView on phone; keep it gone if present. */
+    #scaleSelectContainer {
+      display: none !important;
+    }
+
+    /* Phone: toolbar overflow menus match the hamburger (Contents) sidebar panel. */
+    .pdf-menu-dropdown {
+      background: #1a1a1a;
+      color: rgba(255, 255, 255, 0.95);
+      border-color: rgba(255, 255, 255, 0.08);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+
+      &.pdf-dark {
+        background: #1a1a1a;
+        color: rgba(255, 255, 255, 0.95);
+        border-color: rgba(255, 255, 255, 0.08);
+      }
+    }
+
+    .pdf-menu-item {
+      &:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+
+      &.active {
+        background: rgba(99, 102, 241, 0.15);
+        color: #818cf8;
+        font-weight: 500;
+      }
+    }
+  }
+}
+
 // Bookmark dialog overlay
 .bookmark-dialog-overlay {
   position: fixed;
@@ -363,6 +453,27 @@
 /* Default toolbar-btn trailing margin is 2px; double the gap before layout nav. */
 ::ng-deep .pdf-toolbar-menu--more {
   margin-right: 8px;
+}
+
+/* Phone: More ellipsis turns bookmark-red when the current page is bookmarked. */
+::ng-deep .pdf-toolbar-menu--more .toolbar-btn.pdf-menu-trigger.bookmark-active {
+  color: #e63946;
+}
+
+::ng-deep .pdf-dark .pdf-toolbar-menu--more .toolbar-btn.pdf-menu-trigger.bookmark-active,
+::ng-deep #toolbarViewerRight.pdf-dark .pdf-toolbar-menu--more .toolbar-btn.pdf-menu-trigger.bookmark-active {
+  color: #ff6b6b;
+}
+
+/* Phone zoom-cluster ellipsis: compact separator between Zoom − and Zoom +. */
+::ng-deep .pdf-toolbar-menu--zoom {
+  margin-left: 0;
+  margin-right: 0;
+
+  .toolbar-btn.pdf-menu-trigger {
+    margin-left: 2px;
+    margin-right: 2px;
+  }
 }
 
 ::ng-deep .pdf-close-separator {

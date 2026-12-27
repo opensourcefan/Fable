@@ -308,6 +308,39 @@ export class BookStateService {
     this.commitState(nextBooks, nextPagedCache);
   }
 
+  patchBookAiPanelDataAcrossState(bookIds: number[], hasAiPanelData: boolean): void {
+    if (bookIds.length === 0) {
+      return;
+    }
+
+    const idSet = new Set(bookIds.map(id => +id));
+    let didChange = false;
+
+    const nextBooks = this.getCurrentBookState().books?.map(book => {
+      if (!idSet.has(+book.id) || !!book.hasAiPanelData === hasAiPanelData) {
+        return book;
+      }
+
+      didChange = true;
+      return {...book, hasAiPanelData};
+    }) ?? null;
+
+    const nextPagedCache = this.mapPagedCacheBooks(book => {
+      if (!idSet.has(+book.id) || !!book.hasAiPanelData === hasAiPanelData) {
+        return book;
+      }
+
+      didChange = true;
+      return {...book, hasAiPanelData};
+    });
+
+    if (!didChange) {
+      return;
+    }
+
+    this.commitState(nextBooks, nextPagedCache);
+  }
+
   patchPagedCacheBook(updatedBook: Book): boolean {
     let didChange = false;
     const nextCache = Object.fromEntries(

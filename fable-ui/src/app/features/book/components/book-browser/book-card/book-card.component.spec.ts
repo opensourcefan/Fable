@@ -24,6 +24,7 @@ import {MobileUxService} from '../../../../../core/services/mobile-ux.service';
 import {BookSelectionService} from '../book-selection.service';
 import {FailureNotificationService} from '../../../../../shared/service/failure-notification.service';
 import {DialogLauncherService} from '../../../../../shared/services/dialog-launcher.service';
+import {ComicPanelFlowService} from '../../../../../shared/service/comic-panel-flow.service';
 
 function createBook(overrides: Partial<Book>): Book {
   return {
@@ -40,6 +41,11 @@ describe('BookCardComponent', () => {
     readBook: ReturnType<typeof vi.fn>;
     getBookByIdFromAPI: ReturnType<typeof vi.fn>;
     resetProgress: ReturnType<typeof vi.fn>;
+    patchAiPanelDataInState: ReturnType<typeof vi.fn>;
+  };
+  let comicPanelFlowMock: {
+    scanBooksPanelFlow: ReturnType<typeof vi.fn>;
+    deletePanelFlow: ReturnType<typeof vi.fn>;
   };
   let bookDialogHelperMock: {
     openShelfAssignerDialog: ReturnType<typeof vi.fn>;
@@ -72,6 +78,17 @@ describe('BookCardComponent', () => {
       readBook: vi.fn(),
       getBookByIdFromAPI: vi.fn(() => of(null)),
       resetProgress: vi.fn(() => of(null)),
+      patchAiPanelDataInState: vi.fn(),
+    };
+    comicPanelFlowMock = {
+      scanBooksPanelFlow: vi.fn(() => of({
+        started: true,
+        totalEligibleBooks: 1,
+        missingBooks: 1,
+        alreadyScannedBooks: 0,
+        message: 'Started AI panel scan in the background.',
+      })),
+      deletePanelFlow: vi.fn(() => of(void 0)),
     };
     bookDialogHelperMock = {
       openShelfAssignerDialog: vi.fn(),
@@ -168,6 +185,7 @@ describe('BookCardComponent', () => {
           },
         },
         {provide: FailureNotificationService, useValue: {reportSafe: vi.fn()}},
+        {provide: ComicPanelFlowService, useValue: comicPanelFlowMock},
       ],
     }).compileComponents();
   });
@@ -1133,6 +1151,45 @@ describe('BookCardComponent', () => {
       selected: true,
       shiftKey: true,
     }));
+  });
+
+  it('adds Scan AI Panels to More Actions for CBX comics only when AI panel detection is enabled', () => {
+    const component = createComponent();
+    (component as unknown as {aiPanelDetectionEnabled: boolean}).aiPanelDetectionEnabled = true;
+
+    const comicBook = createBook({
+      id: 401,
+      primaryFile: {id: 1, bookId: 401, bookType: 'CBX'},
+      hasAiPanelData: false,
+    });
+    const epubBook = createBook({
+      id: 402,
+      primaryFile: {id: 2, bookId: 402, bookType: 'EPUB'},
+    });
+
+    const initMenu = (component as unknown as {initMenu: (book: Book) => void}).initMenu.bind(component);
+
+    initMenu(epubBook);
+    const epubMore = component.items?.find(item => item.label === 'book.card.menu.moreActions')?.items ?? [];
+    expect(epubMore.some(item => item.label === 'book.card.menu.scanAiPanels')).toBe(false);
+
+    initMenu(comicBook);
+    const comicMore = component.items?.find(item => item.label === 'book.card.menu.moreActions')?.items ?? [];
+    const scanItem = comicMore.find(item => item.label === 'book.card.menu.scanAiPanels');
+    expect(scanItem).toBeDefined();
+    expect(comicMore.some(item => item.label === 'book.card.menu.deleteAiPanelData')).toBe(false);
+
+    scanItem?.command?.({} as never);
+    expect(comicPanelFlowMock.scanBooksPanelFlow).toHaveBeenCalledWith([401], false);
+
+    initMenu({...comicBook, hasAiPanelData: true});
+    const scannedMore = component.items?.find(item => item.label === 'book.card.menu.moreActions')?.items ?? [];
+    const rescanItem = scannedMore.find(item => item.label === 'book.card.menu.rescanAiPanels');
+    expect(rescanItem).toBeDefined();
+    expect(scannedMore.some(item => item.label === 'book.card.menu.deleteAiPanelData')).toBe(true);
+
+    rescanItem?.command?.({} as never);
+    expect(comicPanelFlowMock.scanBooksPanelFlow).toHaveBeenCalledWith([401], true);
   });
 
 });

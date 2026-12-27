@@ -1,4 +1,4 @@
-import {Component, DoCheck, ElementRef, HostListener, inject, OnDestroy, OnInit, ViewChild} from '@angular/core';
+import {Component, DoCheck, ElementRef, HostListener, inject, NgZone, OnDestroy, OnInit, ViewChild} from '@angular/core';
 import {ActivatedRoute, Router} from '@angular/router';
 import {CommonModule} from '@angular/common';
 import {forkJoin, Subject, Subscription} from 'rxjs';
@@ -202,14 +202,19 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   // Panel mode
   panelModeEnabled = false;
   activePanelIndex = -1;
+  panelEndReached = false;
   private detectedPanelsByPage = new Map<number, CbxPanelRegion[]>();
+  private cachedSortedPanelsPage = -1;
+  private cachedSortedPanelsSource: CbxPanelRegion[] | undefined;
+  private cachedSortedPanelsDirection: CbxReadingDirection = CbxReadingDirection.LTR;
+  private cachedSortedPanels: CbxPanelRegion[] = [];
   panelManualZoom = 1;
   panelTravelFactor = 1;
   panelPanX = 0;
   panelPanY = 0;
   showPanelTouchZones = false;
   showMobilePanelOverview = false;
-  private isPanelDragging = false;
+  isPanelDragging = false;
   private panelDragMoved = false;
   private panelDragStartX = 0;
   private panelDragStartY = 0;
@@ -218,6 +223,11 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   private touchChromeTimeout: ReturnType<typeof setTimeout> | null = null;
   private suppressImageClick = false;
   private isReaderTouchActive = false;
+  private hasPendingProgressSave = false;
+  private lastVisibilityHeader: boolean | null = null;
+  private lastVisibilityFooter: boolean | null = null;
+  private lastVisibilityPinned: boolean | null = null;
+  private readonly boundMouseMove = (event: MouseEvent) => this.onMouseMove(event);
 
   // Header/footer pin state
   isHeaderFooterPinned = false;
@@ -295,6 +305,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   private aiPanelScanProgressService = inject(AiPanelScanProgressService);
   private mobileBackNavigation = inject(MobileBackNavigationService);
   private mobileUx = inject(MobileUxService);
+  private ngZone = inject(NgZone);
   private readerBrowserZoomLocked = false;
 
   screenWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
@@ -324,9 +335,26 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     this.visibilityManager = new ReaderHeaderFooterVisibilityManager(window.innerHeight);
     this.isHeaderFooterPinned = this.visibilityManager.getIsPinned();
     this.visibilityManager.onStateChange((state) => {
-      this.isHeaderFooterPinned = this.visibilityManager.getIsPinned();
-      this.headerService.setForceVisible(state.headerVisible);
-      this.footerService.setForceVisible(state.footerVisible);
+      const nextPinned = this.visibilityManager.getIsPinned();
+      if (
+        this.lastVisibilityHeader === state.headerVisible
+        && this.lastVisibilityFooter === state.footerVisible
+        && this.lastVisibilityPinned === nextPinned
+      ) {
+        return;
+      }
+      this.lastVisibilityHeader = state.headerVisible;
+      this.lastVisibilityFooter = state.footerVisible;
+      this.lastVisibilityPinned = nextPinned;
+      this.ngZone.run(() => {
+        this.isHeaderFooterPinned = nextPinned;
+        this.headerService.setForceVisible(state.headerVisible);
+        this.footerService.setForceVisible(state.footerVisible);
+      });
+    });
+
+    this.ngZone.runOutsideAngular(() => {
+      document.addEventListener('mousemove', this.boundMouseMove, {passive: true});
     });
 
     this.footerService.forceVisible$
@@ -378,6 +406,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       this.aiScanStatusText = '';
       this.detectedPanelsByPage.clear();
       this.resetPanelViewport();
+      this.panelEndReached = false;
       this.activePanelIndex = this.panelModeEnabled ? -1 : 0;
 
       this.previousBookInSeries = null;
@@ -733,13 +762,30 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     });
 
     this.sidebarService.setCurrentPage(this.currentPage + 1);
+    this.syncFooterPanelNavigationState();
   }
 
   private updateFooterPage(): void {
     this.footerService.setCurrentPage(this.currentPage);
+    this.syncFooterPanelNavigationState();
     this.sidebarService.setCurrentPage(this.currentPage + 1);
     this.updateBookmarkState();
     this.updateNotesState();
+  }
+
+  private syncFooterPanelNavigationState(): void {
+    if (this.isPanelModeActive && this.pages.length > 0) {
+      this.footerService.updateState({
+        canGoNextOverride: true,
+        canGoPreviousOverride: this.currentPage > 0 || this.activePanelIndex > 0 || this.panelEndReached,
+      });
+      return;
+    }
+
+    this.footerService.updateState({
+      canGoNextOverride: null,
+      canGoPreviousOverride: null,
+    });
   }
 
   private updateCurrentImageUrls(): void {
@@ -789,6 +835,9 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       if (!this.preloadedImages.has(url)) {
         const img = new Image();
         img.src = url;
+        if (typeof img.decode === 'function') {
+          void img.decode().catch(() => undefined);
+        }
         this.preloadedImages.set(url, img);
       }
     });
@@ -821,15 +870,22 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     });
 
     if (allPreloaded) {
-      this.previousImageUrls = [...this.currentImageUrls];
-      this.currentImageUrls = newUrls;
-      this.isPageTransitioning = true;
-      this.imagesLoaded = true;
-
-      setTimeout(() => {
+      if (this.isPanelModeActive) {
+        this.currentImageUrls = newUrls;
         this.isPageTransitioning = false;
         this.previousImageUrls = [];
-      }, 150);
+        this.imagesLoaded = true;
+      } else {
+        this.previousImageUrls = [...this.currentImageUrls];
+        this.currentImageUrls = newUrls;
+        this.isPageTransitioning = true;
+        this.imagesLoaded = true;
+
+        setTimeout(() => {
+          this.isPageTransitioning = false;
+          this.previousImageUrls = [];
+        }, 150);
+      }
     } else {
       this.isPageTransitioning = true;
       this.imagesLoaded = false;
@@ -961,6 +1017,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     }
 
     if (this.currentPage !== previousPage) {
+      this.panelEndReached = false;
       this.resetManualPagePan();
       if (this.panelModeEnabled) {
         // Enter each new page at full-page view first, then step into panels.
@@ -969,7 +1026,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
         this.activePanelIndex = 0;
       }
       this.transitionToNewPage();
-      this.updateProgress();
+      this.scheduleProgressSave();
       this.updateSessionProgress();
       this.updateFooterPage();
     }
@@ -1136,7 +1193,21 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     this.bookService.updateViewerSetting(bookSetting, this.bookId).subscribe();
   }
 
+  private scheduleProgressSave(): void {
+    this.hasPendingProgressSave = true;
+    this.progressSaveSubject$.next();
+  }
+
+  private flushPendingProgressSave(): void {
+    if (!this.hasPendingProgressSave || !this.bookId || this.pages.length === 0) {
+      return;
+    }
+    this.hasPendingProgressSave = false;
+    this.updateProgress();
+  }
+
   updateProgress(): void {
+    this.hasPendingProgressSave = false;
     const percentage = this.pages.length > 0
       ? Math.round(((this.currentPage + 1) / this.pages.length) * 1000) / 10
       : 0;
@@ -1160,6 +1231,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     const targetIndex = page - 1;
     if (targetIndex === this.currentPage) return;
 
+    this.panelEndReached = false;
     this.currentPage = targetIndex;
     this.resetManualPagePan();
     this.activePanelIndex = this.panelModeEnabled ? -1 : 0;
@@ -1369,8 +1441,10 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
           this.headerService.updateState({isMagnifierActive: false});
         } else if (this.isPanelModeActive) {
           this.panelModeEnabled = false;
+          this.panelEndReached = false;
           this.activePanelIndex = 0;
           this.headerService.updateState({isPanelModeEnabled: false});
+          this.syncFooterPanelNavigationState();
         } else if (this.showShortcutsHelp) {
           this.showShortcutsHelp = false;
         } else if (this.showNoteDialog) {
@@ -1793,19 +1867,20 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     this.applyPanelPanBounds();
   }
 
-  @HostListener('document:mousemove', ['$event'])
   onMouseMove(event: MouseEvent): void {
     if (this.isPanelDragging && this.isPanelBoxingActive) {
-      this.panelPanX = event.clientX - this.panelDragStartX;
-      this.panelPanY = event.clientY - this.panelDragStartY;
-      this.applyPanelPanBounds();
-      if (Math.abs(this.panelPanX) > 2 || Math.abs(this.panelPanY) > 2) {
-        this.panelDragMoved = true;
-      }
+      this.ngZone.run(() => {
+        this.panelPanX = event.clientX - this.panelDragStartX;
+        this.panelPanY = event.clientY - this.panelDragStartY;
+        this.applyPanelPanBounds();
+        if (Math.abs(this.panelPanX) > 2 || Math.abs(this.panelPanY) > 2) {
+          this.panelDragMoved = true;
+        }
+      });
     }
 
     this.lastMouseEvent = event;
-    this.visibilityManager.handleMouseMove(event.clientY);
+    this.visibilityManager?.handleMouseMove(event.clientY);
     if (this.isMagnifierActive) {
       this.updateMagnifier(event);
     }
@@ -1859,17 +1934,33 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   get currentPanels(): CbxPanelRegion[] {
-    const panels = this.detectedPanelsByPage.get(this.currentPage) ?? [];
-    return [...panels].sort((a, b) => {
-      const rowGap = a.y - b.y;
-      if (Math.abs(rowGap) > 0.08) {
-        return rowGap;
-      }
+    const raw = this.detectedPanelsByPage.get(this.currentPage);
+    if (
+      this.cachedSortedPanelsPage === this.currentPage
+      && this.cachedSortedPanelsSource === raw
+      && this.cachedSortedPanelsDirection === this.readingDirection
+    ) {
+      return this.cachedSortedPanels;
+    }
 
-      return this.readingDirection === CbxReadingDirection.RTL
-        ? b.x - a.x
-        : a.x - b.x;
-    });
+    const sorted = raw && raw.length > 0
+      ? [...raw].sort((a, b) => {
+          const rowGap = a.y - b.y;
+          if (Math.abs(rowGap) > 0.08) {
+            return rowGap;
+          }
+
+          return this.readingDirection === CbxReadingDirection.RTL
+            ? b.x - a.x
+            : a.x - b.x;
+        })
+      : [];
+
+    this.cachedSortedPanelsPage = this.currentPage;
+    this.cachedSortedPanelsSource = raw;
+    this.cachedSortedPanelsDirection = this.readingDirection;
+    this.cachedSortedPanels = sorted;
+    return sorted;
   }
 
   get panelCount(): number {
@@ -1923,6 +2014,25 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     return this.currentPanels[this.activePanelIndex] ?? null;
   }
 
+  get pageImageTransform(): string | null {
+    const panel = this.activePanel;
+    if (panel) {
+      const originX = (panel.x + panel.width / 2) * 100;
+      const originY = (panel.y + panel.height / 2) * 100;
+      const scale = this.getPanelScale(panel);
+      const travel = this.panelTravelFactor;
+      const translateX = (50 - originX) * scale * travel;
+      const translateY = (50 - originY) * scale * travel;
+      return `translate3d(${translateX}%, ${translateY}%, 0) translate3d(${this.panelPanX}px, ${this.panelPanY}px, 0) scale(${scale})`;
+    }
+
+    if (this.isManualPanVisualActive) {
+      return `translate3d(${this.manualPagePanX}px, ${this.manualPagePanY}px, 0) scale(${this.manualPageZoom})`;
+    }
+
+    return null;
+  }
+
   get panelTransformStyles(): Record<string, string> {
     const panel = this.activePanel;
     if (!panel) {
@@ -1969,11 +2079,13 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   togglePanelMode(): void {
     this.panelModeEnabled = !this.panelModeEnabled;
+    this.panelEndReached = false;
     this.activePanelIndex = this.panelModeEnabled ? -1 : 0;
     this.resetManualPageViewport();
     this.resetPanelPan();
     this.ensurePanelModeCompatibility();
     this.headerService.updateState({isPanelModeEnabled: this.isPanelModeActive});
+    this.syncFooterPanelNavigationState();
 
     if (this.panelModeEnabled && this.isMobileViewport) {
       this.revealTouchChrome();
@@ -1982,6 +2094,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   private ensurePanelModeCompatibility(): void {
     if (!this.isPanelModeAvailable) {
+      this.panelEndReached = false;
       this.activePanelIndex = this.panelModeEnabled ? -1 : 0;
     }
 
@@ -1990,6 +2103,24 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     }
 
     this.headerService.updateState({isPanelModeEnabled: this.isPanelModeActive});
+    this.syncFooterPanelNavigationState();
+  }
+
+  private returnToCoverFromPanelEnd(): void {
+    this.panelEndReached = false;
+    this.resetManualPagePan();
+    this.resetPanelPan();
+    this.activePanelIndex = -1;
+
+    if (this.currentPage !== 0) {
+      this.currentPage = 0;
+      this.transitionToNewPage();
+      this.scheduleProgressSave();
+      this.updateSessionProgress();
+      this.updateFooterPage();
+    } else {
+      this.syncFooterPanelNavigationState();
+    }
   }
 
   private tryNavigatePanel(direction: 1 | -1): boolean {
@@ -2000,19 +2131,58 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     const maxPanelIndex = this.panelCount - 1;
 
     if (direction > 0) {
-      if (this.activePanelIndex < 0) {
-        this.activePanelIndex = 0;
-        this.resetPanelPan();
-        this.flashPanelNavigationUi();
+      if (this.panelEndReached) {
+        this.returnToCoverFromPanelEnd();
         return true;
+      }
+
+      if (this.activePanelIndex < 0) {
+        if (this.panelCount > 0) {
+          this.activePanelIndex = 0;
+          this.resetPanelPan();
+          this.flashPanelNavigationUi();
+          this.syncFooterPanelNavigationState();
+          return true;
+        }
+        if (this.isAtLastPage) {
+          this.panelEndReached = true;
+          this.resetPanelPan();
+          this.flashPanelNavigationUi();
+          this.syncFooterPanelNavigationState();
+          return true;
+        }
+        return false;
       }
 
       if (this.activePanelIndex < maxPanelIndex) {
         this.activePanelIndex++;
         this.resetPanelPan();
         this.flashPanelNavigationUi();
+        this.syncFooterPanelNavigationState();
         return true;
       }
+
+      if (this.isAtLastPage) {
+        this.activePanelIndex = -1;
+        this.panelEndReached = true;
+        this.resetPanelPan();
+        this.flashPanelNavigationUi();
+        this.syncFooterPanelNavigationState();
+        return true;
+      }
+      return false;
+    }
+
+    if (this.panelEndReached) {
+      this.panelEndReached = false;
+      if (this.panelCount > 0) {
+        this.activePanelIndex = this.panelCount - 1;
+        this.resetPanelPan();
+        this.flashPanelNavigationUi();
+        this.syncFooterPanelNavigationState();
+        return true;
+      }
+      this.syncFooterPanelNavigationState();
       return false;
     }
 
@@ -2024,6 +2194,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       this.activePanelIndex--;
       this.resetPanelPan();
       this.flashPanelNavigationUi();
+      this.syncFooterPanelNavigationState();
       return true;
     }
     return false;
@@ -2063,8 +2234,10 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
         this.hasSavedAiPanelFlow = false;
         this.aiPanelDetectionReady = false;
         this.panelModeEnabled = false;
+        this.panelEndReached = false;
         this.activePanelIndex = 0;
         this.headerService.updateState({isPanelModeEnabled: false});
+        this.syncFooterPanelNavigationState();
         this.messageService.add({
           severity: 'success',
           summary: 'AI Panel Detection',
@@ -2664,6 +2837,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   navigateToPreviousBook(): void {
     if (this.previousBookInSeries) {
+      this.flushPendingProgressSave();
       this.endReadingSession();
       this.router.navigate(['/cbx-reader/book', this.previousBookInSeries.id], {replaceUrl: true});
     }
@@ -2671,6 +2845,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   navigateToNextBook(): void {
     if (this.nextBookInSeries) {
+      this.flushPendingProgressSave();
       this.endReadingSession();
       this.router.navigate(['/cbx-reader/book', this.nextBookInSeries.id], {replaceUrl: true});
     }
@@ -2910,15 +3085,24 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
+    const maxWidth = Math.max(120, window.innerWidth - 16);
+    const maxHeight = Math.max(100, window.innerHeight - 16);
+    const lensWidth = Math.min(Math.round(lensSize * 1.75), maxWidth);
+    const lensHeight = Math.min(Math.round(lensSize * 1.1), maxHeight);
+    const lensLeft = this.clamp(event.clientX - lensWidth / 2, 8, Math.max(8, window.innerWidth - lensWidth - 8));
+    const lensTop = this.clamp(event.clientY - lensHeight / 2, 8, Math.max(8, window.innerHeight - lensHeight - 8));
+    const pointerOffsetX = event.clientX - lensLeft;
+    const pointerOffsetY = event.clientY - lensTop;
+
     const bgWidth = renderedWidth * zoom;
     const bgHeight = renderedHeight * zoom;
-    const bgPosX = -(relX * bgWidth - lensSize / 2);
-    const bgPosY = -(relY * bgHeight - lensSize / 2);
+    const bgPosX = -(relX * bgWidth - pointerOffsetX);
+    const bgPosY = -(relY * bgHeight - pointerOffsetY);
 
     el.style.display = 'block';
-    el.style.width = `${lensSize}px`;
-    el.style.height = `${lensSize}px`;
-    el.style.transform = `translate(${event.clientX - lensSize / 2}px, ${event.clientY - lensSize / 2}px)`;
+    el.style.width = `${lensWidth}px`;
+    el.style.height = `${lensHeight}px`;
+    el.style.transform = `translate3d(${lensLeft}px, ${lensTop}px, 0)`;
     el.style.backgroundImage = `url('${target.src}')`;
     el.style.backgroundSize = `${bgWidth}px ${bgHeight}px`;
     el.style.backgroundPosition = `${bgPosX}px ${bgPosY}px`;
@@ -2942,6 +3126,8 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   ngOnDestroy(): void {
+    document.removeEventListener('mousemove', this.boundMouseMove);
+    this.flushPendingProgressSave();
     this.unlockReaderBrowserZoomIfNeeded();
     this.removeFullscreenChangeListener?.();
     this.removeFullscreenChangeListener = null;
@@ -3022,17 +3208,13 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     const rightEdgeLimit = viewportWidth * 0.76;
 
     if (this.touchEndX <= leftEdgeLimit) {
-      if (!(this.readingDirection === CbxReadingDirection.RTL ? this.tryNavigatePanel(1) : this.tryNavigatePanel(-1))) {
-        if (this.readingDirection === CbxReadingDirection.RTL) { this.nextPage(); } else { this.previousPage(); }
-      }
+      if (this.readingDirection === CbxReadingDirection.RTL) { this.nextPage(); } else { this.previousPage(); }
       this.revealTouchChrome();
       return true;
     }
 
     if (this.touchEndX >= rightEdgeLimit) {
-      if (!(this.readingDirection === CbxReadingDirection.RTL ? this.tryNavigatePanel(-1) : this.tryNavigatePanel(1))) {
-        if (this.readingDirection === CbxReadingDirection.RTL) { this.previousPage(); } else { this.nextPage(); }
-      }
+      if (this.readingDirection === CbxReadingDirection.RTL) { this.previousPage(); } else { this.nextPage(); }
       this.revealTouchChrome();
       return true;
     }

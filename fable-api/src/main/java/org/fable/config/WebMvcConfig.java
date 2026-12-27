@@ -59,7 +59,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(aiPanelDetectionEnabledInterceptor)
-            .addPathPatterns("/api/v1/ai/panel-flow/book/*/scan");
+            .addPathPatterns("/api/v1/ai/panel-flow/book/*/scan", "/api/v1/ai/panel-flow/scan-books");
         registry.addInterceptor(aiSearchEnabledInterceptor)
             .addPathPatterns("/api/v1/ai/search/**")
             .excludePathPatterns("/api/v1/ai/search/status");

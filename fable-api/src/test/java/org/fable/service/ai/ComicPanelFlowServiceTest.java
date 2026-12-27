@@ -2,15 +2,18 @@ package org.fable.service.ai;
 
 import org.fable.config.security.service.AuthenticationService;
 import org.fable.model.dto.FableUser;
+import org.fable.model.dto.ai.AiBulkScanResponse;
 import org.fable.model.dto.ai.AiPanelFlowBookHighlightResponse;
 import org.fable.model.dto.ai.AiPanelFlowStatsResponse;
 import org.fable.model.entity.BookEntity;
 import org.fable.model.entity.BookMetadataEntity;
 import org.fable.model.entity.ComicPanelFlowEntity;
+import org.fable.model.enums.BookFileType;
 import org.fable.repository.BookRepository;
 import org.fable.repository.ComicPanelFlowRepository;
 import org.fable.repository.UserRepository;
 import org.fable.service.NotificationService;
+import org.fable.service.library.LibraryVisibilityService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +26,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -57,6 +63,9 @@ class ComicPanelFlowServiceTest {
     private NotificationService notificationService;
 
     @Mock
+    private LibraryVisibilityService libraryVisibilityService;
+
+    @Mock
     private TransactionStatus transactionStatus;
 
     private ComicPanelFlowService service;
@@ -71,6 +80,7 @@ class ComicPanelFlowServiceTest {
                 aiPanelDetectionService,
                 transactionManager,
                 notificationService,
+                libraryVisibilityService,
                 new ObjectMapper()
         );
     }
@@ -220,5 +230,71 @@ class ComicPanelFlowServiceTest {
         assertThat(result.getStoredBytes()).isEqualTo(1024L);
         verify(comicPanelFlowRepository).findStatsByUserIdAndLibraryId(7L, 99L);
         verify(comicPanelFlowRepository).findAllByUserIdAndBookLibraryId(7L, 99L);
+    }
+
+    @Test
+    void startScanBooksPanelFlowFiltersToAccessibleCbxBooksAndRespectsRescanFlag() throws Exception {
+        FableUser currentUser = FableUser.builder().id(7L).username("michael").build();
+        when(authenticationService.getAuthenticatedUser()).thenReturn(currentUser);
+        when(libraryVisibilityService.getAccessibleLibraryIds(currentUser)).thenReturn(Set.of(10L));
+        when(bookRepository.findAllBookIdsByIdInAndLibraryIdInAndBookType(List.of(1L, 2L, 3L), Set.of(10L), BookFileType.CBX))
+                .thenReturn(List.of(1L, 2L));
+        when(comicPanelFlowRepository.findScannedBookIdsByUserIdAndBookIdIn(7L, List.of(1L, 2L)))
+                .thenReturn(List.of(1L, 2L));
+
+        AiBulkScanResponse skipped = service.startScanBooksPanelFlow(List.of(1L, 2L, 3L), false);
+        assertThat(skipped.isStarted()).isFalse();
+        assertThat(skipped.getTotalEligibleBooks()).isEqualTo(2);
+        assertThat(skipped.getMissingBooks()).isZero();
+        assertThat(skipped.getAlreadyScannedBooks()).isEqualTo(2);
+
+        CountDownLatch scanStarted = new CountDownLatch(1);
+        CountDownLatch releaseScan = new CountDownLatch(1);
+        CountDownLatch savesDone = new CountDownLatch(2);
+        when(bookRepository.findByIdWithBookFiles(anyLong())).thenAnswer(inv -> Optional.of(
+                BookEntity.builder().id(inv.getArgument(0)).metadata(BookMetadataEntity.builder().title("Comic").build()).build()
+        ));
+        when(aiPanelDetectionService.detectPanelFlow(anyLong(), eq("CBX"), any())).thenAnswer(inv -> {
+            scanStarted.countDown();
+            releaseScan.await(5, TimeUnit.SECONDS);
+            return "{\"pages\":[]}";
+        });
+        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(transactionStatus);
+        when(comicPanelFlowRepository.findByBookIdAndUserId(anyLong(), eq(7L))).thenReturn(Optional.of(
+                ComicPanelFlowEntity.builder().id(1L).flowData("old").build()
+        ));
+        when(comicPanelFlowRepository.save(any(ComicPanelFlowEntity.class))).thenAnswer(inv -> {
+            savesDone.countDown();
+            return inv.getArgument(0);
+        });
+
+        AiBulkScanResponse rescanResponse = service.startScanBooksPanelFlow(List.of(1L, 2L, 3L), true);
+        try {
+            assertThat(rescanResponse.isStarted()).isTrue();
+            assertThat(rescanResponse.getMissingBooks()).isEqualTo(2);
+            assertThat(scanStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            AiBulkScanResponse concurrentResponse = service.startScanBooksPanelFlow(List.of(1L), true);
+            assertThat(concurrentResponse.isStarted()).isFalse();
+            assertThat(concurrentResponse.getMessage()).contains("already running");
+        } finally {
+            releaseScan.countDown();
+        }
+        assertThat(savesDone.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void startScanBooksPanelFlowRejectsWhenNoEligibleCbxComicsInSelection() {
+        FableUser currentUser = FableUser.builder().id(7L).username("michael").build();
+        when(authenticationService.getAuthenticatedUser()).thenReturn(currentUser);
+        when(libraryVisibilityService.getAccessibleLibraryIds(currentUser)).thenReturn(Set.of(10L));
+        when(bookRepository.findAllBookIdsByIdInAndLibraryIdInAndBookType(List.of(99L), Set.of(10L), BookFileType.CBX))
+                .thenReturn(List.of());
+
+        AiBulkScanResponse response = service.startScanBooksPanelFlow(List.of(99L), false);
+
+        assertThat(response.isStarted()).isFalse();
+        assertThat(response.getTotalEligibleBooks()).isZero();
+        verify(aiPanelDetectionService, never()).detectPanelFlow(anyLong(), any(), any());
     }
 }

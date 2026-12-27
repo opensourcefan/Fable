@@ -1,6 +1,5 @@
 package org.fable.service.metadata;
 
-import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.fable.config.security.service.AuthenticationService;
 import org.fable.exception.ApiError;
@@ -30,8 +29,12 @@ import org.fable.repository.MetadataFetchJobRepository;
 import org.fable.service.NotificationService;
 import org.fable.service.appsettings.AppSettingService;
 import org.fable.service.metadata.parser.BookParser;
+import org.fable.service.network.NetworkOutageExhaustedException;
+import org.fable.service.network.NetworkResilienceService;
+import org.fable.service.network.TransientProviderException;
 import org.fable.task.TaskStatus;
 import org.fable.task.TaskCancellationManager;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.hibernate.Hibernate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -54,7 +57,6 @@ import org.fable.util.BookUtils;
 import static org.fable.model.enums.MetadataProvider.*;
 
 @Slf4j
-@AllArgsConstructor
 @Service
 public class MetadataRefreshService {
 
@@ -66,6 +68,19 @@ public class MetadataRefreshService {
             List<MetadataProvider> providers,
             boolean reviewMode
     ) {}
+
+    record BookFetchOutcome(
+            Map<MetadataProvider, BookMetadata> metadataMap,
+            Map<MetadataProvider, TransientProviderException> transientFailures
+    ) {
+        boolean hasOnlyTransientFailures() {
+            return metadataMap.isEmpty() && !transientFailures.isEmpty();
+        }
+
+        TransientProviderException firstTransientFailure() {
+            return transientFailures.values().iterator().next();
+        }
+    }
 
     private final LibraryRepository libraryRepository;
     private final MetadataFetchJobRepository metadataFetchJobRepository;
@@ -79,6 +94,66 @@ public class MetadataRefreshService {
     private final PlatformTransactionManager transactionManager;
     private final AuthenticationService authenticationService;
     private final TaskCancellationManager cancellationManager;
+    private final NetworkResilienceService networkResilienceService;
+
+    @Autowired
+    public MetadataRefreshService(
+            LibraryRepository libraryRepository,
+            MetadataFetchJobRepository metadataFetchJobRepository,
+            BookMapper bookMapper,
+            BookMetadataUpdater bookMetadataUpdater,
+            NotificationService notificationService,
+            AppSettingService appSettingService,
+            Map<MetadataProvider, BookParser> parserMap,
+            ObjectMapper objectMapper,
+            BookRepository bookRepository,
+            PlatformTransactionManager transactionManager,
+            AuthenticationService authenticationService,
+            TaskCancellationManager cancellationManager,
+            NetworkResilienceService networkResilienceService) {
+        this.libraryRepository = libraryRepository;
+        this.metadataFetchJobRepository = metadataFetchJobRepository;
+        this.bookMapper = bookMapper;
+        this.bookMetadataUpdater = bookMetadataUpdater;
+        this.notificationService = notificationService;
+        this.appSettingService = appSettingService;
+        this.parserMap = parserMap;
+        this.objectMapper = objectMapper;
+        this.bookRepository = bookRepository;
+        this.transactionManager = transactionManager;
+        this.authenticationService = authenticationService;
+        this.cancellationManager = cancellationManager;
+        this.networkResilienceService = networkResilienceService;
+    }
+
+    public MetadataRefreshService(
+            LibraryRepository libraryRepository,
+            MetadataFetchJobRepository metadataFetchJobRepository,
+            BookMapper bookMapper,
+            BookMetadataUpdater bookMetadataUpdater,
+            NotificationService notificationService,
+            AppSettingService appSettingService,
+            Map<MetadataProvider, BookParser> parserMap,
+            ObjectMapper objectMapper,
+            BookRepository bookRepository,
+            PlatformTransactionManager transactionManager,
+            AuthenticationService authenticationService,
+            TaskCancellationManager cancellationManager) {
+        this(libraryRepository, metadataFetchJobRepository, bookMapper, bookMetadataUpdater,
+                notificationService, appSettingService, parserMap, objectMapper, bookRepository,
+                transactionManager, authenticationService, cancellationManager, null);
+    }
+
+    public TaskStatus getTerminalTaskStatus(String taskId) {
+        if (taskId == null) {
+            return TaskStatus.COMPLETED;
+        }
+        return metadataFetchJobRepository.findById(taskId)
+                .map(MetadataFetchJobEntity::getStatus)
+                .map(this::mapTaskStatus)
+                .filter(status -> status != TaskStatus.IN_PROGRESS)
+                .orElse(TaskStatus.COMPLETED);
+    }
 
 
     public void refreshMetadata(MetadataRefreshRequest request, String jobId) {
@@ -156,21 +231,69 @@ public class MetadataRefreshService {
                     }
 
                     MetadataTaskContext.set(jobId, finalCompletedCount, totalBooks, plan.reviewMode());
-                    Map<MetadataProvider, BookMetadata> metadataMap = fetchMetadataForBook(
-                            plan.providers(),
-                            plan.book(),
-                            plan.refreshOptions(),
-                            finalIssueSequenceIndex);
+                    MetadataRefreshPlan finalPlan = plan;
+                    MetadataFetchJobEntity finalTask = task;
+                    int finalTotalBooks = totalBooks;
+                    BookFetchOutcome fetchOutcome;
+                    if (networkResilienceService != null) {
+                        fetchOutcome = networkResilienceService.executeWithOutageRecovery(
+                                jobId,
+                                finalPlan.providers(),
+                                NetworkResilienceService.DEFAULT_MAX_OUTAGE_WAIT,
+                                pauseMsg -> {
+                                    updateTaskSnapshot(finalTask, finalCompletedCount, pauseMsg);
+                                    sendBatchProgressNotification(
+                                            jobId,
+                                            finalCompletedCount,
+                                            finalTotalBooks,
+                                            pauseMsg,
+                                            MetadataFetchTaskStatus.IN_PROGRESS,
+                                            finalPlan.reviewMode()
+                                    );
+                                },
+                                () -> {
+                                    BookFetchOutcome outcome = fetchMetadataOutcomeForBook(
+                                            finalPlan.providers(),
+                                            finalPlan.book(),
+                                            finalPlan.refreshOptions(),
+                                            finalIssueSequenceIndex);
+                                    if (outcome.hasOnlyTransientFailures()) {
+                                        throw outcome.firstTransientFailure();
+                                    }
+                                    return outcome;
+                                });
+                    } else {
+                        fetchOutcome = fetchMetadataOutcomeForBook(
+                                plan.providers(),
+                                plan.book(),
+                                plan.refreshOptions(),
+                                finalIssueSequenceIndex);
+                        if (fetchOutcome.hasOnlyTransientFailures()) {
+                            throw fetchOutcome.firstTransientFailure();
+                        }
+                    }
+                    Map<MetadataProvider, BookMetadata> metadataMap = fetchOutcome.metadataMap();
                     if (plan.providers().contains(GoodReads)) {
                         delayGoodreadsRequest();
                     }
 
                     BookMetadata fetched = buildFetchMetadata(plan.book().getMetadata(), bookId, plan.refreshOptions(), metadataMap);
-                    applyFetchedMetadata(txTemplate, bookId, task, jobId, finalCompletedCount, totalBooks, plan, fetched);
+                    applyFetchedMetadata(txTemplate, bookId, task, jobId, finalCompletedCount, totalBooks, plan, fetched, metadataMap.isEmpty());
                 } catch (CancellationException e) {
                     cancelTask(task);
                     cancellationManager.clearCancellation(jobId);
                     log.info("Metadata refresh task {} cancelled successfully", jobId);
+                    return;
+                } catch (NetworkOutageExhaustedException e) {
+                    int remainingBooks = Math.max(1, totalBooks - completedCount);
+                    String outageMessage = String.format(
+                            "Paused for network outage and timed out waiting for connection. %d of %d books remain and can be resumed.",
+                            remainingBooks,
+                            totalBooks
+                    );
+                    log.warn("Metadata refresh task {} stopping cleanly after network outage timeout ({} remaining)", jobId, remainingBooks);
+                    failTask(jobId, task, completedCount, totalBooks, outageMessage, isReviewMode);
+                    cancellationManager.clearCancellation(jobId);
                     return;
                 } catch (Exception e) {
                     failedCount++;
@@ -249,6 +372,7 @@ public class MetadataRefreshService {
 
             if (book.getMetadata().areAllFieldsLocked()) {
                 log.info("Skipping locked book: {}", getBookIdentifier(book));
+                markBookCompleted(task, bookId);
                 updateTaskSnapshot(task, completedCount, "Skipped locked book: " + book.getMetadata().getTitle());
                 sendBatchProgressNotification(jobId, completedCount, totalBooks, "Skipped locked book: " + book.getMetadata().getTitle(), MetadataFetchTaskStatus.IN_PROGRESS, false);
                 return null;
@@ -270,6 +394,7 @@ public class MetadataRefreshService {
 
             if (refreshOptions == null) {
                 log.warn("Skipping metadata refresh for book {} because no refresh options are configured.", getBookIdentifier(book));
+                markBookCompleted(task, bookId);
                 updateTaskSnapshot(task, completedCount, "Skipped: no metadata refresh options configured for " + book.getMetadata().getTitle());
                 sendBatchProgressNotification(
                         jobId,
@@ -296,28 +421,48 @@ public class MetadataRefreshService {
             int completedCount,
             int totalBooks,
             MetadataRefreshPlan plan,
-            BookMetadata fetched
+            BookMetadata fetched,
+            boolean noProviderReturnedData
     ) {
         txTemplate.executeWithoutResult(status -> {
             BookEntity book = loadBookForRefresh(bookId);
 
             if (book.getMetadata().areAllFieldsLocked()) {
                 log.info("Skipping locked book after metadata fetch: {}", getBookIdentifier(book));
+                markBookCompleted(task, bookId);
                 updateTaskSnapshot(task, completedCount, "Skipped locked book: " + book.getMetadata().getTitle());
                 sendBatchProgressNotification(jobId, completedCount, totalBooks, "Skipped locked book: " + book.getMetadata().getTitle(), MetadataFetchTaskStatus.IN_PROGRESS, plan.reviewMode());
                 return;
             }
 
+            boolean metadataApplied = false;
             if (plan.reviewMode()) {
-                saveProposal(task, book.getId(), fetched);
+                if (!noProviderReturnedData) {
+                    saveProposal(task, book.getId(), fetched);
+                } else {
+                    log.info("No metadata returned by providers for book {}; skipping blank review proposal.", getBookIdentifier(book));
+                }
             } else {
                 MetadataReplaceMode replaceMode = plan.refreshOptions().getReplaceMode() != null
                         ? plan.refreshOptions().getReplaceMode()
                         : MetadataReplaceMode.REPLACE_MISSING;
-                updateBookMetadata(book, fetched, plan.refreshOptions().isRefreshCovers(), plan.refreshOptions().isMergeCategories(), replaceMode);
+                if (noProviderReturnedData && replaceMode == MetadataReplaceMode.REPLACE_ALL) {
+                    log.warn("No metadata returned by any provider for book {} in REPLACE_ALL mode; refusing to wipe existing metadata.", getBookIdentifier(book));
+                } else if (noProviderReturnedData) {
+                    log.info("No metadata returned by providers for book {}; skipping metadata apply and completion stamp.", getBookIdentifier(book));
+                } else {
+                    updateBookMetadata(book, fetched, plan.refreshOptions().isRefreshCovers(), plan.refreshOptions().isMergeCategories(), replaceMode);
+                    metadataApplied = true;
+                }
             }
 
-            book.setLastMetadataFetchAt(Instant.now());
+            if (metadataApplied) {
+                Instant now = Instant.now();
+                book.setLastMetadataFetchAt(now);
+                if (Boolean.TRUE.equals(book.getStaged())) {
+                    book.setStagingCompletedAt(now);
+                }
+            }
 
             markBookCompleted(task, bookId);
 
@@ -387,15 +532,43 @@ public class MetadataRefreshService {
             MetadataRefreshOptions refreshOptions,
             int sequenceIndex
     ) {
+        BookFetchOutcome outcome = fetchMetadataOutcomeForBook(providers, book, refreshOptions, sequenceIndex);
+        if (outcome.hasOnlyTransientFailures()) {
+            throw outcome.firstTransientFailure();
+        }
+        return outcome.metadataMap();
+    }
+
+    BookFetchOutcome fetchMetadataOutcomeForBook(
+            List<MetadataProvider> providers,
+            Book book,
+            MetadataRefreshOptions refreshOptions,
+            int sequenceIndex
+    ) {
         FetchMetadataRequest request = buildFetchMetadataRequestFromBook(book, refreshOptions, sequenceIndex);
-        return providers.stream()
-            .map(provider -> fetchMetadataFromProvider(provider, book, request))
-                .filter(Objects::nonNull)
-                .collect(Collectors.toMap(
-                        BookMetadata::getProvider,
-                        metadata -> metadata,
-                        (existing, replacement) -> existing
-                ));
+        Map<MetadataProvider, BookMetadata> metadataMap = new LinkedHashMap<>();
+        Map<MetadataProvider, TransientProviderException> transientFailures = new LinkedHashMap<>();
+
+        for (MetadataProvider provider : providers) {
+            if (networkResilienceService != null && providers.size() > 1 && networkResilienceService.isCircuitOpen(provider)) {
+                log.debug("Skipping provider {} while its failure circuit is open", provider);
+                continue;
+            }
+            try {
+                BookMetadata metadata = fetchMetadataFromProvider(provider, book, request);
+                if (networkResilienceService != null) {
+                    networkResilienceService.recordProviderSuccess(provider);
+                }
+                if (metadata != null && metadata.getProvider() != null) {
+                    metadataMap.putIfAbsent(metadata.getProvider(), metadata);
+                }
+            } catch (TransientProviderException e) {
+                log.warn("Metadata provider {} encountered transient failure for book {}: {}",
+                        provider, getBookIdentifier(book), e.getMessage());
+                transientFailures.put(provider, e);
+            }
+        }
+        return new BookFetchOutcome(metadataMap, transientFailures);
     }
 
     public Map<MetadataProvider, BookMetadata> fetchMetadataForBook(List<MetadataProvider> providers, BookEntity bookEntity) {
@@ -665,7 +838,7 @@ public class MetadataRefreshService {
             }
 
             log.debug("Metadata provider {} returned no top match for book {}. Falling back to full result scan.", provider, getBookIdentifier(book));
-        } catch (CancellationException e) {
+        } catch (CancellationException | TransientProviderException e) {
             throw e;
         } catch (Exception e) {
             log.warn("Metadata provider {} top-match fetch failed for book {}. Falling back to full result scan. Cause: {}",
@@ -678,7 +851,7 @@ public class MetadataRefreshService {
                 return null;
             }
             return metadataList.getFirst();
-        } catch (CancellationException e) {
+        } catch (CancellationException | TransientProviderException e) {
             throw e;
         } catch (Exception e) {
             log.warn("Metadata provider {} full result scan failed for book {}. Skipping provider. Cause: {}",

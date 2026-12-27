@@ -31,7 +31,7 @@ import {LibraryShelfMenuService} from '../../service/library-shelf-menu.service'
 import {BookTableComponent, TableViewportMetrics} from './book-table/book-table.component';
 import {animate, style, transition, trigger} from '@angular/animations';
 import {Button} from 'primeng/button';
-import {AsyncPipe, NgClass} from '@angular/common';
+import {AsyncPipe, NgClass, NgTemplateOutlet} from '@angular/common';
 import {BookCardComponent} from './book-card/book-card.component';
 import {Menu} from 'primeng/menu';
 import {InputText} from 'primeng/inputtext';
@@ -105,6 +105,7 @@ import {
 import {filterBooksByStagingTriage, findReviewTaskIdForBook} from './staging-triage.filter';
 import { ProgressBar } from 'primeng/progressbar';
 import { AiSearchDialogService } from '../ai-search-dialog/ai-search-dialog.component';
+import { ComicPanelFlowService } from '../../../../shared/service/comic-panel-flow.service';
 import { PagedBookBrowserEntity } from '../../model/state/paged-book-browser-state.model';
 import {
   blurSearchOverlayInput,
@@ -128,7 +129,7 @@ export enum EntityType {
   styleUrls: ['./book-browser.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    Button, BookCardComponent, AsyncPipe, Menu, InputText, FormsModule,
+    Button, BookCardComponent, AsyncPipe, NgTemplateOutlet, Menu, InputText, FormsModule,
     BookTableComponent, BookFilterComponent, Tooltip, NgClass, Popover,
     Checkbox, Slider, Divider, MultiSelect, TieredMenu, MultiSortPopoverComponent, TranslocoDirective,
     ResizableDividerDirective, CoverPreviewComponent, LoadingIndicatorComponent, ProgressBar, DirectoryMobilePanelComponent,
@@ -163,6 +164,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   protected bookSelectionService = inject(BookSelectionService);
   protected appSettingsService = inject(AppSettingsService);
   protected aiSearchDialogService = inject(AiSearchDialogService);
+  private comicPanelFlowService = inject(ComicPanelFlowService, {optional: true});
   private ngZone = inject(NgZone);
 
   private cdr = inject(ChangeDetectorRef);
@@ -236,6 +238,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   private visibleBookIds = new Set<number>();
   allowFileDeletion = false;
   aiSearchEnabled = false;
+  aiPanelDetectionEnabled = false;
   isbnDiscoveryEnabled = false;
   stagingTriageMode: StagingTriageMode = 'staging';
   stagingInboxCount = 0;
@@ -247,6 +250,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   private pendingReviewPrimaryTaskId: string | null = null;
   private pendingReviewTasks: PendingMetadataReviewTask[] = [];
   private lastStagingTriageSignature = '';
+  private readonly stagingTriageVersion$ = new BehaviorSubject<number>(0);
   aiSearchStatus: 'READY' | 'STARTING' | 'ERROR' = 'READY';
   isAiSearchActive = false;
   isAiSearchError = false;
@@ -970,34 +974,59 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       });
 
     this.moreActionsMenuItems = this.bookMenuService.getMoreActionsMenu(this.selectedBooks, this.user());
-    this.aiSearchMenuItems = [
-      {
-        label: 'AI-Search Selected',
-        icon: 'pi pi-sparkles',
-        command: () => this.openAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Embed Now',
-        icon: 'pi pi-bolt',
-        command: () => this.embedSelectedNow()
-      },
-      {
-        label: 'Mark for Embedding',
-        icon: 'pi pi-bookmark',
-        command: () => this.markSelectedForAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Delete Embeddings',
-        icon: 'pi pi-trash',
-        command: () => this.deleteSelectedEmbeddings()
+    this.rebuildAiActionMenuItems();
+  }
+
+  private rebuildAiActionMenuItems(): void {
+    const items: MenuItem[] = [];
+    if (this.aiSearchEnabled) {
+      items.push(
+        {
+          label: 'AI-Search Selected',
+          icon: 'pi pi-sparkles',
+          command: () => this.openAiSearch()
+        },
+        {
+          separator: true
+        },
+        {
+          label: 'Embed Now',
+          icon: 'pi pi-bolt',
+          command: () => this.embedSelectedNow()
+        },
+        {
+          label: 'Mark for Embedding',
+          icon: 'pi pi-bookmark',
+          command: () => this.markSelectedForAiSearch()
+        },
+        {
+          separator: true
+        },
+        {
+          label: 'Delete Embeddings',
+          icon: 'pi pi-trash',
+          command: () => this.deleteSelectedEmbeddings()
+        }
+      );
+    }
+    if (this.aiPanelDetectionEnabled) {
+      if (items.length > 0) {
+        items.push({separator: true});
       }
-    ];
+      items.push(
+        {
+          label: this.t.translate('book.card.menu.scanAiPanels'),
+          icon: 'pi pi-th-large',
+          command: () => this.scanSelectedAiPanels(false)
+        },
+        {
+          label: this.t.translate('book.card.menu.rescanAiPanels'),
+          icon: 'pi pi-refresh',
+          command: () => this.scanSelectedAiPanels(true)
+        }
+      );
+    }
+    this.aiSearchMenuItems = items;
   }
 
   private rebuildMetadataMenuItems(user = this.user()): void {
@@ -1023,6 +1052,44 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     // without requiring a browser reload. Debounce batch websocket bursts.
     this.bookSocketService.bookUpdates$
       .pipe(debounceTime(100), takeUntil(this.destroy$))
+      .subscribe(() => {
+        if (this.entityType === EntityType.STAGING) {
+          this.refreshStagingTriage();
+        }
+      });
+
+    this.bookSocketService.bookCatalogChanges$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(event => {
+        if (this.entityType !== EntityType.STAGING) {
+          return;
+        }
+        if (event.type === 'created' && event.book.staged) {
+          this.stagingInboxBookIds.add(event.book.id);
+          this.stagingInboxCount = this.stagingInboxBookIds.size;
+          this.lastStagingTriageSignature = '';
+          this.rebuildStagingBookState();
+          this.cdr.markForCheck();
+        } else if (event.type === 'removed') {
+          let changed = false;
+          for (const removedId of event.bookIds) {
+            if (this.stagingInboxBookIds.delete(removedId)) changed = true;
+            if (this.stagingCompletedBookIds.delete(removedId)) changed = true;
+            if (this.pendingReviewBookIds.delete(removedId)) changed = true;
+          }
+          if (changed) {
+            this.stagingInboxCount = this.stagingInboxBookIds.size;
+            this.stagingCompletedCount = this.stagingCompletedBookIds.size;
+            this.pendingReviewCount = this.pendingReviewBookIds.size;
+            this.lastStagingTriageSignature = '';
+            this.rebuildStagingBookState();
+            this.cdr.markForCheck();
+          }
+        }
+      });
+
+    this.bookSocketService.bookCatalogChanges$
+      .pipe(debounceTime(150), takeUntil(this.destroy$))
       .subscribe(() => {
         if (this.entityType === EntityType.STAGING) {
           this.refreshStagingTriage();
@@ -1065,12 +1132,16 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
 
           if (this.stagingTriageMode === 'review' && this.pendingReviewCount === 0) {
             this.stagingTriageMode = 'staging';
+            this.bookSelectionService?.deselectAll();
             this.syncStagingTriageModeQuery('staging');
           }
           if (this.stagingTriageMode === 'completed' && this.stagingCompletedCount === 0) {
             this.stagingTriageMode = 'staging';
+            this.bookSelectionService?.deselectAll();
             this.syncStagingTriageModeQuery('staging');
           }
+
+          this.pruneSelectionsOutsideActiveStagingTab?.();
 
           const signature = [
             this.stagingTriageMode,
@@ -1088,10 +1159,50 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
           }
           this.cdr.markForCheck();
         },
-        error: () => {
-          // Non-fatal: triage badges stay stale until next refresh.
+        error: (err: {status?: number}) => {
+          if (this.entityType === EntityType.STAGING && err?.status !== 401 && err?.status !== 403) {
+            this.messageService?.add({
+              severity: 'warn',
+              summary: this.t.translate('book.browser.toast.stagingTriageRefreshFailedSummary'),
+              detail: this.t.translate('book.browser.toast.stagingTriageRefreshFailedDetail'),
+              life: 4000,
+            });
+          }
         }
       });
+  }
+
+  private pruneSelectionsOutsideActiveStagingTab(): void {
+    if (this.entityType !== EntityType.STAGING || !this.bookSelectionService) {
+      return;
+    }
+    const selected = this.bookSelectionService.selectedBooks;
+    if (!selected || selected.size === 0) {
+      return;
+    }
+    const activeIds = this.stagingTriageMode === 'review'
+      ? this.pendingReviewBookIds
+      : this.stagingTriageMode === 'completed'
+        ? this.stagingCompletedBookIds
+        : this.stagingInboxBookIds;
+
+    let removedAny = false;
+    const remaining = new Set<number>();
+    selected.forEach(id => {
+      if (activeIds.has(id)) {
+        remaining.add(id);
+      } else {
+        removedAny = true;
+      }
+    });
+    if (!removedAny) {
+      return;
+    }
+    if (remaining.size === 0) {
+      this.bookSelectionService.deselectAll();
+    } else {
+      this.bookSelectionService.setSelectedBooks(remaining);
+    }
   }
 
   setStagingTriageMode(mode: StagingTriageMode): void {
@@ -1111,6 +1222,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.stagingTriageMode === mode) {
       return;
     }
+    this.bookSelectionService?.deselectAll();
     this.stagingTriageMode = mode;
     this.syncStagingTriageModeQuery(mode);
     this.lastStagingTriageSignature = '';
@@ -1124,6 +1236,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
    * Force Staging bookState$ to reconnect so triage mode / ID set changes are applied.
    */
   private rebuildStagingBookState(): void {
+    this.stagingTriageVersion$?.next((this.stagingTriageVersion$?.value ?? 0) + 1);
     if (this.entityType !== EntityType.STAGING || !this.currentViewMode) {
       return;
     }
@@ -1185,8 +1298,10 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       .subscribe(settings => {
         this.allowFileDeletion = settings?.allowFileDeletion ?? false;
         this.aiSearchEnabled = settings?.aiSearchEnabled ?? false;
+        this.aiPanelDetectionEnabled = settings?.aiPanelDetectionEnabled ?? false;
         this.isbnDiscoveryEnabled = settings?.isbnDiscoveryEnabled ?? false;
         this.rebuildMetadataMenuItems();
+        this.rebuildAiActionMenuItems();
         if (this.aiSearchEnabled) {
           this.startAiStatusPolling();
         } else {
@@ -1361,14 +1476,29 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     this.searchFilteredForSidebar$ = combineLatest([
       this.bookService.bookState$,
       this.searchTerm$,
+      this.stagingTriageVersion$,
     ]).pipe(
       switchMap(([state, term]) => {
         const trimmed = (term || '').trim();
-        if (trimmed.length < 2) {
-          return of(state.books || []);
-        }
-        return this.headerFilter.filter(state).pipe(
-          map(filtered => filtered.books || [])
+        const baseBooks$ = trimmed.length < 2
+          ? of(state.books || [])
+          : this.headerFilter.filter(state).pipe(
+              map(filtered => filtered.books || [])
+            );
+        return baseBooks$.pipe(
+          map(books => {
+            if (this.entityType !== EntityType.STAGING) {
+              return books;
+            }
+            const stagedOnly = books.filter(book => book.staged === true);
+            return filterBooksByStagingTriage(
+              stagedOnly,
+              this.stagingTriageMode,
+              this.stagingInboxBookIds,
+              this.stagingCompletedBookIds,
+              this.pendingReviewBookIds,
+            ) ?? [];
+          })
         );
       }),
       shareReplay({ bufferSize: 1, refCount: true }),
@@ -1407,34 +1537,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedCount = this.selectedBookIds.size;
     this.isDrawerVisible = this.selectedCount > 0;
     this.moreActionsMenuItems = this.bookMenuService.getMoreActionsMenu(this.selectedBookIds, this.user());
-    this.aiSearchMenuItems = [
-      {
-        label: 'AI-Search Selected',
-        icon: 'pi pi-sparkles',
-        command: () => this.openAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Embed Now',
-        icon: 'pi pi-bolt',
-        command: () => this.embedSelectedNow()
-      },
-      {
-        label: 'Mark for Embedding',
-        icon: 'pi pi-bookmark',
-        command: () => this.markSelectedForAiSearch()
-      },
-      {
-        separator: true
-      },
-      {
-        label: 'Delete Embeddings',
-        icon: 'pi pi-trash',
-        command: () => this.deleteSelectedEmbeddings()
-      }
-    ];
+    this.rebuildAiActionMenuItems();
     this.updateSelectionVisibility();
   }
 
@@ -2363,10 +2466,38 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.entityType !== EntityType.STAGING || this.selectedBooks.size === 0) {
       return;
     }
-    const count = this.selectedBooks.size;
+    const idsToRelease = new Set(this.selectedBooks);
+    if (this.hasHiddenSelections) {
+      this.confirmationService.confirm({
+        message: this.t.translate('book.browser.confirm.releaseHiddenMessage', {
+          count: idsToRelease.size,
+          hiddenCount: this.hiddenSelectedCount,
+        }),
+        header: this.t.translate('book.browser.confirm.releaseHiddenHeader'),
+        icon: 'pi pi-exclamation-triangle',
+        acceptLabel: this.t.translate('book.browser.labels.release'),
+        rejectLabel: this.t.translate('common.cancel'),
+        acceptButtonProps: {
+          label: this.t.translate('book.browser.labels.release'),
+          severity: 'warn',
+        },
+        rejectButtonProps: {
+          label: this.t.translate('common.cancel'),
+          severity: 'secondary',
+        },
+        accept: () => this.executeReleaseFromStaging(idsToRelease),
+      });
+      return;
+    }
+
+    this.executeReleaseFromStaging(idsToRelease);
+  }
+
+  private executeReleaseFromStaging(idsToRelease: Set<number>): void {
+    const count = idsToRelease.size;
     this.writeProgressService.show(this.t.translate('book.browser.loading.releasingFromStaging', {count}));
 
-    this.bookService.releaseFromStaging(this.selectedBooks)
+    this.bookService.releaseFromStaging(idsToRelease)
       .subscribe({
         next: () => {
           this.writeProgressService.complete(this.t.translate('book.browser.toast.releaseFromStagingSuccessDetail'));
@@ -2375,14 +2506,15 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
             summary: this.t.translate('common.success'),
             detail: this.t.translate('book.browser.toast.releaseFromStagingSuccessDetail'),
           });
-          this.pagedBookBrowserStateService.invalidateEntity('STAGING');
-          void this.bookService.refreshBooks().subscribe();
           this.bookSelectionService.deselectAll();
           this.refreshStagingTriage();
-          this.applySortCriteria(this.getEffectiveSortCriteria(this.bookSorter.selectedSortCriteria));
+          this.rebuildStagingBookState();
         },
         error: () => {
           this.writeProgressService.fail(this.t.translate('book.browser.toast.releaseFromStagingFailedDetail'));
+          // Sync UI in case an earlier 500-ID chunk succeeded before the error.
+          this.refreshStagingTriage();
+          this.rebuildStagingBookState();
         }
       });
   }
@@ -2499,7 +2631,16 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   fetchMetadata(): void {
-    this.dialogHelperService.openMetadataRefreshDialog(this.selectedBooks);
+    this.dynamicDialogRef = this.dialogHelperService.openMetadataRefreshDialog(this.selectedBooks);
+    if (this.dynamicDialogRef) {
+      this.dynamicDialogRef.onClose
+        .pipe(take(1), takeUntil(this.destroy$))
+        .subscribe((result?: {submitted?: boolean}) => {
+          if (result?.submitted) {
+            this.deselectAllBooks();
+          }
+        });
+    }
   }
 
   bulkEditMetadata(): void {
@@ -2698,6 +2839,33 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       },
       error: () => {
         this.toastError('Error', 'Failed to mark books for AI Search.');
+      }
+    });
+  }
+
+  scanSelectedAiPanels(rescan: boolean): void {
+    const selectedBookIds = Array.from(this.selectedBooks);
+    if (selectedBookIds.length === 0 || !this.comicPanelFlowService) {
+      return;
+    }
+
+    this.comicPanelFlowService.scanBooksPanelFlow(selectedBookIds, rescan).subscribe({
+      next: (response) => {
+        this.messageService.add({
+          severity: response.started ? 'success' : 'info',
+          summary: this.t.translate('book.card.toast.aiPanelSummary'),
+          detail: response.message || this.t.translate('book.card.toast.scanAiPanelsBulkStartedDetail', {count: selectedBookIds.length}),
+          life: 3500,
+        });
+        if (response.started) {
+          this.deselectAllBooks();
+        }
+      },
+      error: (err) => {
+        this.toastError(
+          this.t.translate('common.error'),
+          err?.error?.message || this.t.translate('book.card.toast.scanAiPanelsFailedDetail')
+        );
       }
     });
   }

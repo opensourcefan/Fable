@@ -14,6 +14,8 @@ import org.fable.model.dto.response.PendingMetadataReviewResponse;
 import org.fable.model.dto.response.StagingTriageResponse;
 import org.fable.model.dto.response.TaskCancelResponse;
 import org.fable.model.dto.response.TaskCreateResponse;
+import org.fable.model.dto.request.IsbnDiscoveryRequest;
+import org.fable.model.dto.request.MetadataRefreshOptions;
 import org.fable.model.dto.request.MetadataRefreshRequest;
 import org.fable.model.dto.request.TaskCreateRequest;
 import org.fable.model.entity.BookEntity;
@@ -29,6 +31,7 @@ import org.fable.repository.MetadataFetchJobRepository;
 import org.fable.repository.MetadataFetchProposalRepository;
 import org.fable.repository.TaskHistoryRepository;
 import org.fable.repository.BookRepository;
+import org.fable.service.library.LibraryVisibilityService;
 import org.fable.service.task.TaskService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -45,6 +48,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.fable.task.TaskStatus.ACCEPTED;
 import static org.fable.task.TaskStatus.IN_PROGRESS;
@@ -53,6 +58,8 @@ import static org.fable.task.TaskStatus.FAILED;
 @Service
 @RequiredArgsConstructor
 public class MetadataTaskService {
+
+    private static final Pattern ISSUE_RANGE_PATTERN = Pattern.compile("^(\\d+)\\s*-\\s*(\\d+)$");
 
     private final MetadataFetchJobRepository metadataFetchTaskRepository;
     private final MetadataFetchProposalRepository proposalRepository;
@@ -63,6 +70,7 @@ public class MetadataTaskService {
     private final BookRepository bookRepository;
     private final MetadataRefreshService metadataRefreshService;
     private final ObjectMapper objectMapper;
+    private final LibraryVisibilityService libraryVisibilityService;
 
     public Optional<MetadataTaskDetailsResponse> getTaskWithProposals(String taskId) {
         return metadataFetchTaskRepository.findById(taskId)
@@ -77,11 +85,39 @@ public class MetadataTaskService {
         List<MetadataFetchProposalEntity> proposals =
                 proposalRepository.findAllByStatusWithJob(FetchedMetadataProposalStatus.FETCHED);
 
+        FableUser user = authenticationService.getAuthenticatedUser();
+        java.util.Set<Long> allowedBookIds = null;
+        if (user != null) {
+            java.util.Set<Long> accessibleLibraryIds = libraryVisibilityService.getAccessibleLibraryIds(user);
+            if (accessibleLibraryIds.isEmpty()) {
+                return PendingMetadataReviewResponse.builder()
+                        .count(0)
+                        .bookIds(List.of())
+                        .tasks(List.of())
+                        .build();
+            }
+            java.util.Set<Long> proposalBookIds = proposals.stream()
+                    .map(MetadataFetchProposalEntity::getBookId)
+                    .filter(java.util.Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toSet());
+            if (proposalBookIds.isEmpty()) {
+                return PendingMetadataReviewResponse.builder()
+                        .count(0)
+                        .bookIds(List.of())
+                        .tasks(List.of())
+                        .build();
+            }
+            allowedBookIds = bookRepository.findBookIdsByIdInAndLibraryIdIn(proposalBookIds, accessibleLibraryIds);
+        }
+
         LinkedHashSet<Long> bookIds = new LinkedHashSet<>();
         Map<String, LinkedHashSet<Long>> taskBookIds = new LinkedHashMap<>();
 
         for (MetadataFetchProposalEntity proposal : proposals) {
             if (proposal.getBookId() == null || proposal.getJob() == null) {
+                continue;
+            }
+            if (allowedBookIds != null && !allowedBookIds.contains(proposal.getBookId())) {
                 continue;
             }
             String taskId = proposal.getJob().getTaskId();
@@ -111,9 +147,20 @@ public class MetadataTaskService {
      */
     @Transactional(readOnly = true)
     public StagingTriageResponse getStagingTriage() {
+        FableUser user = authenticationService.getAuthenticatedUser();
+        List<BookEntity> stagedBooks;
+        if (user != null) {
+            java.util.Set<Long> accessibleLibraryIds = libraryVisibilityService.getAccessibleLibraryIds(user);
+            if (accessibleLibraryIds.isEmpty()) {
+                return StagingTriageResponse.builder().build();
+            }
+            stagedBooks = bookRepository.findAllStagedWithMetadataByLibraryIds(accessibleLibraryIds);
+        } else {
+            stagedBooks = bookRepository.findAllStagedWithMetadata();
+        }
+
         PendingMetadataReviewResponse pending = getPendingReviews();
         LinkedHashSet<Long> reviewIds = new LinkedHashSet<>(pending.getBookIds());
-        List<BookEntity> stagedBooks = bookRepository.findAllStagedWithMetadata();
         LinkedHashSet<Long> stagedBookIds = new LinkedHashSet<>();
         for (BookEntity book : stagedBooks) {
             if (book.getId() != null) {
@@ -168,7 +215,7 @@ public class MetadataTaskService {
     }
 
     private static boolean isStagingCompleted(BookEntity book) {
-        if (book.getLastMetadataFetchAt() != null) {
+        if (book.getStagingCompletedAt() != null) {
             return true;
         }
         BookMetadataEntity metadata = book.getMetadata();
@@ -177,7 +224,8 @@ public class MetadataTaskService {
 
     public Optional<TaskCancelResponse> cancelMetadataTask(String taskId) {
         return taskHistoryRepository.findById(taskId)
-                .filter(task -> task.getType() == TaskType.REFRESH_METADATA_MANUAL)
+                .filter(task -> task.getType() == TaskType.REFRESH_METADATA_MANUAL
+                        || task.getType() == TaskType.ISBN_DISCOVERY)
                 .map(task -> taskService.cancelTask(taskId));
     }
 
@@ -239,23 +287,46 @@ public class MetadataTaskService {
         }
 
         TaskHistoryEntity originalTask = taskHistoryRepository.findById(taskId).orElse(null);
-        if (originalTask == null || originalTask.getType() != TaskType.REFRESH_METADATA_MANUAL) {
+        if (originalTask == null
+                || (originalTask.getType() != TaskType.REFRESH_METADATA_MANUAL
+                && originalTask.getType() != TaskType.ISBN_DISCOVERY)) {
             return Optional.empty();
         }
 
-        MetadataRefreshRequest originalRequest = objectMapper.convertValue(originalTask.getTaskOptions(), MetadataRefreshRequest.class);
-        MetadataRefreshRequest resumeRequest = MetadataRefreshRequest.builder()
-                .refreshType(MetadataRefreshRequest.RefreshType.BOOKS)
-                .bookIds(pendingBookIds)
-                .refreshOptions(originalRequest.getRefreshOptions())
-                .targetMode(MetadataRefreshRequest.TargetMode.ALL)
-                .build();
+        TaskCreateRequest taskCreateRequest;
+        if (originalTask.getType() == TaskType.ISBN_DISCOVERY) {
+            IsbnDiscoveryRequest originalIsbnRequest = originalTask.getTaskOptions() != null
+                    ? objectMapper.convertValue(originalTask.getTaskOptions(), IsbnDiscoveryRequest.class)
+                    : null;
+            IsbnDiscoveryRequest resumeIsbnRequest = IsbnDiscoveryRequest.builder()
+                    .bookIds(pendingBookIds)
+                    .providers(originalIsbnRequest != null ? originalIsbnRequest.getProviders() : null)
+                    .build();
+            taskCreateRequest = TaskCreateRequest.builder()
+                    .taskType(TaskType.ISBN_DISCOVERY)
+                    .triggeredByCron(false)
+                    .options(resumeIsbnRequest)
+                    .build();
+        } else {
+            MetadataRefreshRequest originalRequest = objectMapper.convertValue(originalTask.getTaskOptions(), MetadataRefreshRequest.class);
+            MetadataRefreshOptions resumeOptions = shiftIssueRangeForResume(
+                    originalRequest != null ? originalRequest.getRefreshOptions() : null,
+                    resolveRequestedBookIds(task),
+                    pendingBookIds
+            );
+            MetadataRefreshRequest resumeRequest = MetadataRefreshRequest.builder()
+                    .refreshType(MetadataRefreshRequest.RefreshType.BOOKS)
+                    .bookIds(pendingBookIds)
+                    .refreshOptions(resumeOptions)
+                    .targetMode(MetadataRefreshRequest.TargetMode.ALL)
+                    .build();
 
-        TaskCreateRequest taskCreateRequest = TaskCreateRequest.builder()
-                .taskType(TaskType.REFRESH_METADATA_MANUAL)
-                .triggeredByCron(false)
-                .options(resumeRequest)
-                .build();
+            taskCreateRequest = TaskCreateRequest.builder()
+                    .taskType(TaskType.REFRESH_METADATA_MANUAL)
+                    .triggeredByCron(false)
+                    .options(resumeRequest)
+                    .build();
+        }
 
         TaskCreateResponse resumedTask = taskService.runAsUser(taskCreateRequest);
         task.setCompletedBookIds(requestedAsList(task));
@@ -263,6 +334,51 @@ public class MetadataTaskService {
         metadataFetchTaskRepository.save(task);
 
         return Optional.of(resumedTask);
+    }
+
+    MetadataRefreshOptions shiftIssueRangeForResume(
+            MetadataRefreshOptions originalOptions,
+            List<Long> requestedBookIds,
+            LinkedHashSet<Long> pendingBookIds) {
+        if (originalOptions == null || !StringUtils.hasText(originalOptions.getIssueRange())
+                || requestedBookIds == null || requestedBookIds.isEmpty()
+                || pendingBookIds == null || pendingBookIds.isEmpty()) {
+            return originalOptions;
+        }
+
+        String rawRange = originalOptions.getIssueRange().trim();
+        Matcher matcher = ISSUE_RANGE_PATTERN.matcher(rawRange);
+        if (!matcher.matches()) {
+            return originalOptions;
+        }
+
+        List<Long> pendingList = new ArrayList<>(pendingBookIds);
+        int offset = requestedBookIds.size() - pendingList.size();
+        if (offset <= 0 || !requestedBookIds.subList(offset, requestedBookIds.size()).equals(pendingList)) {
+            return originalOptions;
+        }
+
+        int start = Integer.parseInt(matcher.group(1));
+        int end = Integer.parseInt(matcher.group(2));
+        if (start > end) {
+            int tmp = start;
+            start = end;
+            end = tmp;
+        }
+        int shiftedStart = Math.min(start + offset, end);
+
+        return MetadataRefreshOptions.builder()
+                .libraryId(originalOptions.getLibraryId())
+                .refreshCovers(originalOptions.isRefreshCovers())
+                .mergeCategories(originalOptions.isMergeCategories())
+                .reviewBeforeApply(originalOptions.getReviewBeforeApply())
+                .sourceUrl(originalOptions.getSourceUrl())
+                .issueNumber(originalOptions.getIssueNumber())
+                .issueRange(shiftedStart + "-" + end)
+                .replaceMode(originalOptions.getReplaceMode())
+                .fieldOptions(originalOptions.getFieldOptions())
+                .enabledFields(originalOptions.getEnabledFields())
+                .build();
     }
 
     private MetadataTaskDetailsResponse buildTaskDetailsResponse(MetadataFetchJobEntity task) {
@@ -305,16 +421,27 @@ public class MetadataTaskService {
                 .orElse(false);
     }
 
+    @Transactional
     public boolean updateProposalStatus(String taskId, Long proposalId, String statusStr) {
         Long userId = authenticationService.getAuthenticatedUser().getId();
         Optional<FetchedMetadataProposalStatus> statusOpt = parseStatus(statusStr);
         return statusOpt.map(fetchedMetadataProposalStatus -> proposalRepository.findById(proposalId)
                 .filter(p -> p.getJob() != null && taskId.equals(p.getJob().getTaskId()))
                 .map(proposal -> {
+                    Instant now = Instant.now();
                     proposal.setStatus(fetchedMetadataProposalStatus);
-                    proposal.setReviewedAt(Instant.now());
+                    proposal.setReviewedAt(now);
                     proposal.setReviewerUserId(userId);
                     proposalRepository.save(proposal);
+                    if (fetchedMetadataProposalStatus == FetchedMetadataProposalStatus.ACCEPTED && proposal.getBookId() != null) {
+                        bookRepository.findById(proposal.getBookId()).ifPresent(book -> {
+                            book.setLastMetadataFetchAt(now);
+                            if (Boolean.TRUE.equals(book.getStaged())) {
+                                book.setStagingCompletedAt(now);
+                            }
+                            bookRepository.save(book);
+                        });
+                    }
                     return true;
                 })
                 .orElse(false)).orElse(false);

@@ -54,6 +54,24 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
             """)
     List<BookEntity> findAllStagedWithMetadata();
 
+    @EntityGraph(attributePaths = {"metadata"})
+    @Query("""
+            SELECT b FROM BookEntity b
+            WHERE b.staged = true
+              AND b.library.id IN :libraryIds
+              AND (b.deleted IS NULL OR b.deleted = false)
+            """)
+    List<BookEntity> findAllStagedWithMetadataByLibraryIds(@Param("libraryIds") Collection<Long> libraryIds);
+
+    @Query("""
+            SELECT b.id FROM BookEntity b
+            WHERE b.id IN :bookIds
+              AND b.library.id IN :libraryIds
+              AND (b.deleted IS NULL OR b.deleted = false)
+            """)
+    Set<Long> findBookIdsByIdInAndLibraryIdIn(@Param("bookIds") Collection<Long> bookIds,
+                                              @Param("libraryIds") Collection<Long> libraryIds);
+
     @Query("SELECT DISTINCT b FROM BookEntity b JOIN b.bookFiles bf WHERE b.libraryPath.id = :libraryPathId AND (bf.fileSubPath = :fileSubPathPrefix OR bf.fileSubPath LIKE CONCAT(:fileSubPathPrefix, '/%')) AND bf.isBookFormat = true AND (b.deleted IS NULL OR b.deleted = false)")
     List<BookEntity> findAllByLibraryPathIdAndFileSubPathStartingWith(@Param("libraryPathId") Long libraryPathId, @Param("fileSubPathPrefix") String fileSubPathPrefix);
 
@@ -78,6 +96,19 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
                         """)
         List<Long> findAllBookIdsByLibraryPathIdInAndBookType(@Param("libraryPathIds") Collection<Long> libraryPathIds,
                                                                                                                     @Param("bookType") BookFileType bookType);
+
+    @Query("""
+            SELECT DISTINCT b.id FROM BookEntity b
+            JOIN b.bookFiles bf
+            WHERE b.id IN :bookIds
+                AND b.library.id IN :libraryIds
+                AND bf.isBookFormat = true
+                AND bf.bookType = :bookType
+                AND (b.deleted IS NULL OR b.deleted = false)
+            """)
+    List<Long> findAllBookIdsByIdInAndLibraryIdInAndBookType(@Param("bookIds") Collection<Long> bookIds,
+                                                             @Param("libraryIds") Collection<Long> libraryIds,
+                                                             @Param("bookType") BookFileType bookType);
 
     @EntityGraph(attributePaths = {"metadata", "metadata.authors", "metadata.categories", "metadata.moods", "metadata.tags", "shelves", "libraryPath", "library", "bookFiles"})
     @Query("SELECT b FROM BookEntity b WHERE (b.deleted IS NULL OR b.deleted = false)")

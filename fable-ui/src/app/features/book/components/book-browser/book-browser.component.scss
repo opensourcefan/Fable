@@ -55,6 +55,7 @@
 
 .book-browser-toolbar {
   display: flex;
+  flex-wrap: nowrap;
   align-items: stretch;
   justify-content: space-between;
   width: 100%;
@@ -112,14 +113,109 @@
   align-items: center;
   gap: 0.65rem;
   min-width: 0;
-  flex-wrap: wrap;
+  // Single-line header: wrapping triage beside the title doubled toolbar height
+  // (desktop/tablet Staging) and vertically stacked the triage pills.
+  flex-wrap: nowrap;
+
+  @media (max-width: 768px) {
+    // Phone: title row is title (+ kebab) only — never wrap into a second toolbar line.
+    flex-wrap: nowrap;
+  }
 }
 
 .staging-triage-tabs {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  max-width: 100%;
+
+  // Desktop/tablet inline chrome (phone uses --phone-row).
+  // Size tabs to their labels — flex: 1 1 0 + min-width: 0 collapsed intrinsic
+  // width to ~0 so Staged/Review/Done/Release ellipsized to "..." while the
+  // surrounding entity-info-wrapper still had free space.
+  &:not(.staging-triage-tabs--phone-row) {
+    flex: 0 0 auto;
+    min-width: auto;
+
+    .staging-triage-tab {
+      flex: 0 0 auto;
+      min-width: auto;
+      justify-content: center;
+    }
+
+    .staging-triage-label {
+      overflow: visible;
+      text-overflow: clip;
+    }
+
+    .staging-triage-separator {
+      flex: 0 0 auto;
+      align-self: center;
+    }
+
+    .staging-triage-tab--release {
+      flex: 0 0 auto;
+    }
+  }
+}
+
+// Desktop: when the header is squeezed, ellipsize the title first — never the
+// short triage labels. Phone/tablet layout classes are untouched here.
+:host-context(body.layout-desktop) {
+  .entity-title-row {
+    .entity-title {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .staging-triage-tabs:not(.staging-triage-tabs--phone-row) {
+      flex: 0 0 auto;
+      flex-shrink: 0;
+    }
+  }
+}
+
+// Phone Mode only (class is applied when isMobile/isPhone). Keep these rules on the
+// class itself — do NOT nest under :host-context(body.layout-phone), which can fail
+// to match and leave the base flex-wrap: wrap stacking triage buttons vertically.
+.staging-triage-tabs--phone-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  gap: 0.3rem;
+  padding: 0.3rem 0 0;
+
+  .staging-triage-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: 0.25rem 0.35rem;
+  }
+
+  .staging-triage-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .staging-triage-separator {
+    flex: 0 0 auto;
+    align-self: center;
+    height: 1.25rem;
+    margin: 0 0.05rem;
+  }
+}
+
+:host-context(body.header-bottom) {
+  .staging-triage-tabs--phone-row {
+    // With column-reverse on the bottom browser header, order -1 places this row
+    // visually below the toolbar and above the main layout topbar.
+    order: -1;
+    padding: 0 0 0.3rem;
+  }
 }
 
 .staging-triage-separator {
@@ -402,8 +498,9 @@
   font-weight: 700;
 
   &--warning {
-    background: color-mix(in srgb, #f59e0b 18%, var(--card-background));
-    color: #b45309;
+    // Text-only alert — no fill (matches outside-view hint severity without a chip blotch).
+    background: transparent;
+    color: #ef4444;
   }
 }
 
@@ -416,10 +513,11 @@
   align-items: center;
   gap: 0.35rem;
   margin-top: 0;
-  padding: 0.3rem 0.55rem;
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, #f59e0b 12%, var(--card-background));
-  color: #92400e;
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.4rem;
+  border: 1px solid color-mix(in srgb, #ef4444 45%, transparent);
+  background: transparent;
+  color: #ef4444;
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.15;

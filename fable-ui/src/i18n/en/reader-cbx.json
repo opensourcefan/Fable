@@ -5,6 +5,8 @@
     "loadingBook": "Loading book...",
     "slideshow": "Slideshow",
     "panelIndicator": "Panel {{ current }}/{{ total }}",
+    "panelEndLabel": "END",
+    "panelEndReturnHint": "Next → Cover",
     "panelOverviewMap": "Detected panel overview",
     "previousPanelHint": "Prev",
     "nextPanelHint": "Next",

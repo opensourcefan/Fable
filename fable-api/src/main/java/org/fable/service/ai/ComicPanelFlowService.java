@@ -19,6 +19,7 @@ import org.fable.repository.BookRepository;
 import org.fable.repository.ComicPanelFlowRepository;
 import org.fable.repository.UserRepository;
 import org.fable.service.NotificationService;
+import org.fable.service.library.LibraryVisibilityService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 @RequiredArgsConstructor
@@ -45,9 +47,11 @@ public class ComicPanelFlowService {
     private final AiPanelDetectionService aiPanelDetectionService;
     private final PlatformTransactionManager transactionManager;
     private final NotificationService notificationService;
+    private final LibraryVisibilityService libraryVisibilityService;
     private final ObjectMapper objectMapper;
 
     private volatile boolean stopRequested = false;
+    private final AtomicBoolean batchScanRunning = new AtomicBoolean(false);
 
     public void requestStop() {
         stopRequested = true;
@@ -245,6 +249,16 @@ public class ComicPanelFlowService {
                     .build();
         }
 
+        if (!batchScanRunning.compareAndSet(false, true)) {
+            return AiBulkScanResponse.builder()
+                    .started(false)
+                    .totalEligibleBooks(candidateBookIds.size())
+                    .missingBooks(missingBookIds.size())
+                    .alreadyScannedBooks(scannedBookIds.size())
+                    .message("An AI panel scan is already running.")
+                    .build();
+        }
+
         stopRequested = false;
         CompletableFuture.runAsync(() -> runMissingScan(username, userId, missingBookIds, scannedBookIds.size()));
 
@@ -254,6 +268,100 @@ public class ComicPanelFlowService {
                 .missingBooks(missingBookIds.size())
                 .alreadyScannedBooks(scannedBookIds.size())
                 .message("Started scanning missing AI panel data in the background.")
+                .build();
+    }
+
+    public AiBulkScanResponse startScanBooksPanelFlow(List<Long> bookIds, boolean rescan) {
+        if (batchScanRunning.get()) {
+            return AiBulkScanResponse.builder()
+                    .started(false)
+                    .totalEligibleBooks(0)
+                    .missingBooks(0)
+                    .alreadyScannedBooks(0)
+                    .message("An AI panel scan is already running.")
+                    .build();
+        }
+
+        List<Long> deduplicatedBookIds = deduplicateIds(bookIds);
+        if (deduplicatedBookIds.isEmpty()) {
+            return AiBulkScanResponse.builder()
+                    .started(false)
+                    .totalEligibleBooks(0)
+                    .missingBooks(0)
+                    .alreadyScannedBooks(0)
+                    .message("Select at least one comic to scan.")
+                    .build();
+        }
+
+        FableUser currentUser = authenticationService.getAuthenticatedUser();
+        Long userId = currentUser.getId();
+        String username = currentUser.getUsername();
+
+        Set<Long> accessibleLibraryIds = libraryVisibilityService.getAccessibleLibraryIds(currentUser);
+        if (accessibleLibraryIds.isEmpty()) {
+            return AiBulkScanResponse.builder()
+                    .started(false)
+                    .totalEligibleBooks(0)
+                    .missingBooks(0)
+                    .alreadyScannedBooks(0)
+                    .message("No accessible comics found in selection.")
+                    .build();
+        }
+
+        List<Long> eligibleCbxIds = bookRepository.findAllBookIdsByIdInAndLibraryIdInAndBookType(
+                deduplicatedBookIds,
+                accessibleLibraryIds,
+                BookFileType.CBX
+        );
+        if (eligibleCbxIds.isEmpty()) {
+            return AiBulkScanResponse.builder()
+                    .started(false)
+                    .totalEligibleBooks(0)
+                    .missingBooks(0)
+                    .alreadyScannedBooks(0)
+                    .message("No eligible CBX comics found in selection.")
+                    .build();
+        }
+
+        List<Long> scannedBookIds = comicPanelFlowRepository.findScannedBookIdsByUserIdAndBookIdIn(userId, eligibleCbxIds);
+        Set<Long> scannedBookIdSet = new LinkedHashSet<>(scannedBookIds);
+
+        List<Long> targetBookIds = rescan
+                ? eligibleCbxIds
+                : eligibleCbxIds.stream().filter(id -> !scannedBookIdSet.contains(id)).toList();
+        int skippedAlreadyScanned = rescan ? 0 : scannedBookIds.size();
+
+        if (targetBookIds.isEmpty()) {
+            return AiBulkScanResponse.builder()
+                    .started(false)
+                    .totalEligibleBooks(eligibleCbxIds.size())
+                    .missingBooks(0)
+                    .alreadyScannedBooks(scannedBookIds.size())
+                    .message("All selected comics already have saved AI panel scans.")
+                    .build();
+        }
+
+        if (!batchScanRunning.compareAndSet(false, true)) {
+            return AiBulkScanResponse.builder()
+                    .started(false)
+                    .totalEligibleBooks(eligibleCbxIds.size())
+                    .missingBooks(targetBookIds.size())
+                    .alreadyScannedBooks(skippedAlreadyScanned)
+                    .message("An AI panel scan is already running.")
+                    .build();
+        }
+
+        stopRequested = false;
+        CompletableFuture.runAsync(() -> runMissingScan(username, userId, targetBookIds, skippedAlreadyScanned));
+
+        return AiBulkScanResponse.builder()
+                .started(true)
+                .totalEligibleBooks(eligibleCbxIds.size())
+                .missingBooks(targetBookIds.size())
+                .alreadyScannedBooks(skippedAlreadyScanned)
+                .message(targetBookIds.size() == 1
+                        ? "Started AI panel scan in the background."
+                        : "Started AI panel scan for " + targetBookIds.size() + " comics in the background.")
                 .build();
     }
 
@@ -315,7 +423,7 @@ public class ComicPanelFlowService {
                 BatchBookProgress batchProgress = new BatchBookProgress(username, bookId, bookTitle, completedBooks, missingBookIds.size(), alreadyScannedBooks + skippedWithError, processedPages, panelsFound, pagesWithPanels);
 
                 try {
-                    String flowData = aiPanelDetectionService.detectPanelFlow(bookId, null, batchProgress);
+                    String flowData = aiPanelDetectionService.detectPanelFlow(bookId, "CBX", batchProgress);
 
                     TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
                     transactionTemplate.executeWithoutResult(status -> savePanelFlowInternal(bookId, flowData, userId));
@@ -398,6 +506,8 @@ public class ComicPanelFlowService {
                     .message("Missing AI panel scan failed.")
                     .error(ex.getMessage())
                     .build());
+        } finally {
+            batchScanRunning.set(false);
         }
     }
 

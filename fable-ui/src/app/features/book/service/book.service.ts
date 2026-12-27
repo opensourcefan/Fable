@@ -481,13 +481,11 @@ export class BookService {
   }
 
   releaseFromStaging(bookIds: Set<number | undefined>): Observable<Book[]> {
-    return this.bookPatchService.releaseFromStaging(bookIds).pipe(
-      catchError(error => {
-        const currentState = this.bookStateService.getCurrentBookState();
-        this.bookStateService.updateBookState({...currentState, error: error.message});
-        throw error;
-      })
-    );
+    return this.bookPatchService.releaseFromStaging(bookIds);
+  }
+
+  stageForReview(bookIds: Set<number | undefined>): Observable<Book[]> {
+    return this.bookPatchService.stageForReview(bookIds);
   }
 
   updateFileType(bookIds: Set<number | undefined>, fileType: string | null): Observable<Book[]> {
@@ -667,13 +665,28 @@ export class BookService {
     this.bookSocketService.handleMultipleBookCoverPatches(patches);
   }
 
+  patchAiPanelDataInState(bookIds: number[], hasAiPanelData: boolean): void {
+    this.bookSocketService.handleAiPanelDataPatch(bookIds, hasAiPanelData);
+  }
+
   clearAiPanelDataFromState(): void {
     const currentState = this.bookStateService.getCurrentBookState();
-    const updatedBooks = (currentState.books || []).map(book => ({
-      ...book,
-      hasAiPanelData: false
-    }));
-    this.bookStateService.updateBookState({ ...currentState, books: updatedBooks });
+    const allBookIds = new Set<number>();
+    (currentState.books || []).forEach(book => {
+      if (book.hasAiPanelData) {
+        allBookIds.add(book.id);
+      }
+    });
+    Object.values(currentState.pagedCache ?? {}).forEach(entry => {
+      (entry.page?.content ?? []).forEach(book => {
+        if (book.hasAiPanelData) {
+          allBookIds.add(book.id);
+        }
+      });
+    });
+    if (allBookIds.size > 0) {
+      this.bookSocketService.handleAiPanelDataPatch(Array.from(allBookIds), false);
+    }
   }
 
   private toastError(summary: string, detail: string): void {

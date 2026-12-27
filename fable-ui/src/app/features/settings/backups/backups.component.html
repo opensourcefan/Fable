@@ -263,6 +263,10 @@
                           <span class="result-value">{{ getLatestSidecarHistoryEntry()?.exported ?? 0 }}</span>
                         </div>
                         <div class="result-card">
+                          <span class="result-label">{{ t('settingsBackups.sidecar.pruned') }}</span>
+                          <span class="result-value">{{ getLatestSidecarHistoryEntry()?.pruned ?? 0 }}</span>
+                        </div>
+                        <div class="result-card">
                           <span class="result-label">{{ t('settingsBackups.sidecar.failed') }}</span>
                           <span class="result-value">{{ getLatestSidecarHistoryEntry()?.failed ?? 0 }}</span>
                         </div>
@@ -320,6 +324,10 @@
                                     <span class="result-value">{{ entry.exported }}</span>
                                   </div>
                                   <div>
+                                    <span class="result-label">{{ t('settingsBackups.sidecar.pruned') }}</span>
+                                    <span class="result-value">{{ entry.pruned ?? 0 }}</span>
+                                  </div>
+                                  <div>
                                     <span class="result-label">{{ t('settingsBackups.sidecar.failed') }}</span>
                                     <span class="result-value">{{ entry.failed }}</span>
                                   </div>
@@ -363,8 +371,24 @@
 
                       <div class="field-grid">
                         <label>
+                          <span>{{ t('settingsBackups.databaseExport.containerName') }}</span>
+                          <input [(ngModel)]="dbContainerName" (ngModelChange)="onDbConfigChange()" type="text">
+                        </label>
+                        <label>
+                          <span>{{ t('settingsBackups.databaseExport.databaseName') }}</span>
+                          <input [(ngModel)]="dbName" (ngModelChange)="onDbConfigChange()" type="text">
+                        </label>
+                        <label>
+                          <span>{{ t('settingsBackups.databaseExport.dbUser') }}</span>
+                          <input [(ngModel)]="dbUser" (ngModelChange)="onDbConfigChange()" type="text">
+                        </label>
+                        <label>
+                          <span>{{ t('settingsBackups.databaseExport.dbPassword') }}</span>
+                          <input [(ngModel)]="dbPassword" type="password" [placeholder]="t('settingsBackups.databaseExport.dbPasswordPlaceholder')">
+                        </label>
+                        <label>
                           <span>{{ t('settingsBackups.databaseExport.directory') }}</span>
-                          <input [(ngModel)]="backupDirectory" type="text">
+                          <input [(ngModel)]="backupDirectory" (ngModelChange)="onDbConfigChange()" type="text">
                         </label>
                         <label>
                           <span>{{ t('settingsBackups.databaseExport.fileName') }}</span>
@@ -426,6 +450,22 @@
                       </div>
 
                       <div class="field-grid">
+                        <label>
+                          <span>{{ t('settingsBackups.databaseExport.containerName') }}</span>
+                          <input [(ngModel)]="dbContainerName" (ngModelChange)="onDbConfigChange()" type="text">
+                        </label>
+                        <label>
+                          <span>{{ t('settingsBackups.databaseExport.databaseName') }}</span>
+                          <input [(ngModel)]="dbName" (ngModelChange)="onDbConfigChange()" type="text">
+                        </label>
+                        <label>
+                          <span>{{ t('settingsBackups.databaseExport.dbUser') }}</span>
+                          <input [(ngModel)]="dbUser" (ngModelChange)="onDbConfigChange()" type="text">
+                        </label>
+                        <label>
+                          <span>{{ t('settingsBackups.databaseExport.dbPassword') }}</span>
+                          <input [(ngModel)]="dbPassword" type="password" [placeholder]="t('settingsBackups.databaseExport.dbPasswordPlaceholder')">
+                        </label>
                         <label>
                           <span>{{ t('settingsBackups.databaseRestore.sqlPath') }}</span>
                           <input [(ngModel)]="restoreSqlPath" type="text">

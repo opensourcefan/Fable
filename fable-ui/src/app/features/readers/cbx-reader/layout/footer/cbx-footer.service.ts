@@ -10,6 +10,8 @@ export interface CbxFooterState {
   nextBookInSeries: Book | null;
   hasSeries: boolean;
   manualPageZoom: number;
+  canGoNextOverride?: boolean | null;
+  canGoPreviousOverride?: boolean | null;
 }
 
 @Injectable()
@@ -21,7 +23,9 @@ export class CbxFooterService {
     previousBookInSeries: null,
     nextBookInSeries: null,
     hasSeries: false,
-    manualPageZoom: 1
+    manualPageZoom: 1,
+    canGoNextOverride: null,
+    canGoPreviousOverride: null
   });
   state$ = this._state.asObservable();
 
@@ -143,7 +147,9 @@ export class CbxFooterService {
       previousBookInSeries: null,
       nextBookInSeries: null,
       hasSeries: false,
-      manualPageZoom: 1
+      manualPageZoom: 1,
+      canGoNextOverride: null,
+      canGoPreviousOverride: null
     });
     this._forceVisible.next(false);
   }

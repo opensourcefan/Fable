@@ -4,7 +4,7 @@ import {environment} from '../environments/environment';
 import {RxStompService} from './shared/websocket/rx-stomp.service';
 import {BookService} from './features/book/service/book.service';
 import {NotificationEventService} from './shared/websocket/notification-event.service';
-import {parseLogNotification} from './shared/websocket/model/log-notification.model';
+import {parseLogNotification, parseLogNotificationSyncEvent} from './shared/websocket/model/log-notification.model';
 import {ConfirmDialog} from 'primeng/confirmdialog';
 import {Toast} from 'primeng/toast';
 import {NavigationEnd, Router, RouterOutlet} from '@angular/router';
@@ -28,6 +28,7 @@ import {PagedGridPilotService} from './features/book/service/paged-grid-pilot.se
 import {LoadingIndicatorComponent} from './shared/components/loading-indicator/loading-indicator.component';
 import {ConfirmationService} from 'primeng/api';
 import {MobileBackHandle, MobileBackNavigationService} from './shared/service/mobile-back-navigation.service';
+import {TieredMenuViewportService} from './shared/service/tiered-menu-viewport.service';
 
 @Component({
   selector: 'app-root',
@@ -62,6 +63,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private confirmationService = inject(ConfirmationService);
   private mobileBackNavigation = inject(MobileBackNavigationService);
+  private tieredMenuViewportService = inject(TieredMenuViewportService);
   private tooltipSuppressTimer: ReturnType<typeof setTimeout> | null = null;
   private confirmBackHandle: MobileBackHandle | null = null;
 
@@ -87,6 +89,7 @@ export class AppComponent implements OnInit, OnDestroy {
     });
 
     this.titleService.setTitle(environment.appName || 'Fable');
+    this.tieredMenuViewportService.initialize();
     window.addEventListener('online', this.onOnline);
     window.addEventListener('offline', this.onOffline);
 
@@ -146,9 +149,16 @@ export class AppComponent implements OnInit, OnDestroy {
   };
 
   private checkServerReachable(): Promise<boolean> {
-    return fetch('/api/public/settings', {method: 'HEAD', cache: 'no-store'})
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    return fetch('/api/public/settings', {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: controller.signal
+    })
       .then(() => true)
-      .catch(() => false);
+      .catch(() => false)
+      .finally(() => clearTimeout(timeoutId));
   }
 
   reload(): void {
@@ -217,6 +227,15 @@ export class AppComponent implements OnInit, OnDestroy {
     );
     this.subscriptions.push(
       this.rxStompService.watch('/user/queue/log').subscribe(msg => {
+        const sync = parseLogNotificationSyncEvent(msg.body);
+        if (sync?.action === 'DELETED' && sync.id != null) {
+          this.notificationEventService.applyRemoteDelete(sync.id);
+          return;
+        }
+        if (sync?.action === 'CLEARED') {
+          this.notificationEventService.applyRemoteClearAll();
+          return;
+        }
         const logNotification = parseLogNotification(msg.body);
         this.notificationEventService.handleNewNotification(logNotification);
       })
@@ -245,6 +264,9 @@ export class AppComponent implements OnInit, OnDestroy {
       this.rxStompService.watch('/user/queue/ai-panel-scan-progress').subscribe(msg => {
         const progress = JSON.parse(msg.body) as AiPanelScanProgressPayload;
         this.aiPanelScanProgressService.handleIncomingProgress(progress);
+        if ((progress.event === 'BOOK_COMPLETED' || progress.event === 'COMPLETED') && progress.bookId != null) {
+          this.bookService.patchAiPanelDataInState([progress.bookId], true);
+        }
       })
     );
     this.subscriptions.push(
@@ -264,6 +286,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.tieredMenuViewportService.destroy();
     window.removeEventListener('online', this.onOnline);
     window.removeEventListener('offline', this.onOffline);
     this.subscriptions.forEach(sub => sub.unsubscribe());

@@ -252,4 +252,49 @@ describe('BookStateService', () => {
     expect(service.getCurrentBookState().pagedCache).toEqual({});
     expect(service.getCurrentBookState().totalCount).toBeNull();
   });
+
+  it('patches hasAiPanelData across both full state and pagedCache without clearing pagedCache', () => {
+    const service = new BookStateService();
+    service.updateBookState({
+      books: [createBook(11), createBook(22)],
+      loaded: true,
+      error: null,
+    });
+    service.setPagedCache({
+      allBooks: {
+        key: {
+          entity: 'ALL_BOOKS',
+          entityId: null,
+          viewMode: 'grid',
+          page: 0,
+          size: 80,
+          sorts: ['addedOn,desc'],
+          filterMode: 'and',
+          search: null,
+          filters: {},
+        },
+        status: 'loaded',
+        page: {
+          content: [createBook(11), createBook(22)],
+          page: 0,
+          size: 80,
+          totalElements: 2,
+          totalPages: 1,
+          hasNext: false,
+          hasPrevious: false,
+        },
+        error: null,
+        loadedAt: Date.now(),
+        fallbackReason: null,
+      },
+    });
+
+    service.patchBookAiPanelDataAcrossState([11], true);
+
+    const state = service.getCurrentBookState();
+    expect(state.books?.find(b => b.id === 11)?.hasAiPanelData).toBe(true);
+    expect(state.books?.find(b => b.id === 22)?.hasAiPanelData).toBeUndefined();
+    expect(state.pagedCache?.['allBooks']?.page?.content.find(b => b.id === 11)?.hasAiPanelData).toBe(true);
+    expect(Object.keys(state.pagedCache ?? {})).toEqual(['allBooks']);
+  });
 });
