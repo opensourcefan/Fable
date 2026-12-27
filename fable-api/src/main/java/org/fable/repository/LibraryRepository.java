@@ -8,9 +8,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface LibraryRepository extends JpaRepository<LibraryEntity, Long>, JpaSpecificationExecutor<LibraryEntity> {
+
+    @EntityGraph(attributePaths = {"libraryPaths"})
+    @Override
+    Optional<LibraryEntity> findById(Long id);
 
     @EntityGraph(attributePaths = {"libraryPaths"})
     List<LibraryEntity> findByIdIn(List<Long> ids);

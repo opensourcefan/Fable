@@ -64,12 +64,22 @@ public class AdditionalFileService {
 
         BookFileEntity file = fileOpt.get();
         BookEntity book = file.getBook();
+        Long libraryId = (book != null && book.getLibrary() != null)
+                ? book.getLibrary().getId()
+                : (book != null && book.getLibraryPath() != null && book.getLibraryPath().getLibrary() != null
+                        ? book.getLibraryPath().getLibrary().getId()
+                        : null);
         boolean allowPhysicalDeletion = appSettingService.getAppSettings().isAllowFileDeletion();
 
+        Path parentDirToReregister = null;
         try {
             Path filePath = file.getFullFilePath();
             if (allowPhysicalDeletion) {
-                monitoringRegistrationService.unregisterSpecificPath(filePath.getParent());
+                Path parentDir = filePath.getParent();
+                if (parentDir != null && libraryId != null && monitoringRegistrationService.isLibraryMonitored(libraryId)) {
+                    monitoringRegistrationService.unregisterSpecificPath(parentDir);
+                    parentDirToReregister = parentDir;
+                }
 
                 if (file.isFolderBased() && Files.isDirectory(filePath)) {
                     deleteDirectoryRecursively(filePath);
@@ -86,6 +96,10 @@ public class AdditionalFileService {
         } catch (IOException e) {
             log.warn("Failed to delete physical file: {}", file.getFullFilePath(), e);
             additionalFileRepository.delete(file);
+        } finally {
+            if (parentDirToReregister != null && libraryId != null) {
+                monitoringRegistrationService.registerSpecificPath(parentDirToReregister, libraryId);
+            }
         }
 
         if (file.isBook() && book != null) {
@@ -144,9 +158,10 @@ public class AdditionalFileService {
     private ResponseEntity<Resource> downloadFolderAsZip(BookFileEntity file, Path folderPath) throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
 
-        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+        try (ZipOutputStream zos = new ZipOutputStream(baos);
+             var stream = Files.list(folderPath)) {
             // Get all files in the folder, sorted by name
-            List<Path> files = Files.list(folderPath)
+            List<Path> files = stream
                     .filter(Files::isRegularFile)
                     .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                     .toList();

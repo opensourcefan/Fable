@@ -186,10 +186,20 @@ public class SidecarService {
 
         int pruned = 0;
         if (!orphanedBookIds.isEmpty()) {
-            log.info("Pruning {} orphaned book record(s) during sidecar sync for library '{}'",
-                    orphanedBookIds.size(), library.getName());
-            bookDeletionService.deleteRemovedBooks(orphanedBookIds);
-            pruned = orphanedBookIds.size();
+            String pruneGuardReason = evaluatePruneSafetyGuard(library, books.size(), orphanedBookIds.size());
+            if (pruneGuardReason != null) {
+                log.error("Aborted pruning {} missing book(s) during sidecar backup for library '{}': {}",
+                        orphanedBookIds.size(), library.getName(), pruneGuardReason);
+                failed += orphanedBookIds.size();
+                if (firstError == null) {
+                    firstError = pruneGuardReason;
+                }
+            } else {
+                log.info("Pruning {} orphaned book record(s) during sidecar sync for library '{}'",
+                        orphanedBookIds.size(), library.getName());
+                bookDeletionService.deleteRemovedBooks(orphanedBookIds);
+                pruned = orphanedBookIds.size();
+            }
         }
 
         log.info("Backed up {} sidecar files for library {} (attempted={}, exported={}, pruned={}, failed={})",
@@ -197,6 +207,37 @@ public class SidecarService {
         auditService.log(resolveBackupAuditAction(exported, failed), "Library", libraryId,
                 buildBackupAuditDescription(library.getName(), books.size(), exported, pruned, failed, firstError));
         return new SidecarBatchResult(books.size(), exported, pruned, failed, firstError);
+    }
+
+    private String evaluatePruneSafetyGuard(LibraryEntity library, int totalBooks, int missingCount) {
+        if (library.getLibraryPaths() != null && !library.getLibraryPaths().isEmpty()) {
+            for (var pathEntity : library.getLibraryPaths()) {
+                if (pathEntity == null || pathEntity.getPath() == null || pathEntity.getPath().isBlank()) {
+                    return "Library path configuration is empty; refusing to prune books.";
+                }
+                java.nio.file.Path root = java.nio.file.Path.of(pathEntity.getPath());
+                if (!java.nio.file.Files.isDirectory(root) || !java.nio.file.Files.isReadable(root)) {
+                    return "Library root path is inaccessible (" + root + "); refusing to prune books during possible storage outage.";
+                }
+                try (var entries = java.nio.file.Files.list(root)) {
+                    if (entries.findAny().isEmpty()) {
+                        return "Library root path is empty (" + root + "); refusing to prune books during possible unmounted share.";
+                    }
+                } catch (java.io.IOException e) {
+                    return "Failed to inspect library root path (" + root + "): " + e.getMessage();
+                }
+            }
+        }
+
+        if (totalBooks > 0 && missingCount >= totalBooks) {
+            return "All " + totalBooks + " books appear missing on disk; refusing to prune library during possible storage outage.";
+        }
+
+        if (totalBooks >= 4 && missingCount * 4 > totalBooks) {
+            return missingCount + " of " + totalBooks + " books (>25%) appear missing simultaneously; refusing to bulk-prune library.";
+        }
+
+        return null;
     }
 
     private AuditAction resolveBackupAuditAction(int exported, int failed) {

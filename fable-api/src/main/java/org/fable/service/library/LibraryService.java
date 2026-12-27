@@ -154,6 +154,9 @@ public class LibraryService {
         Library mappedLibrary = toLibraryWithPathHealth(savedLibrary);
 
         if (request.isWatch()) {
+            for (String deletedPath : deletedPaths) {
+                libraryWatchService.unregisterPathTree(Paths.get(deletedPath));
+            }
             libraryWatchService.registerLibraries(List.of(mappedLibrary));
         } else {
             libraryWatchService.unregisterLibrary(libraryId);
@@ -199,13 +202,9 @@ public class LibraryService {
 
         libraryEntity = libraryRepository.save(libraryEntity);
         Long libraryId = libraryEntity.getId();
+        Library mappedLibrary = toLibraryWithPathHealth(libraryEntity);
 
-        if (request.isWatch()) {
-            for (LibraryPathEntity pathEntity : libraryEntity.getLibraryPaths()) {
-                Path path = Paths.get(pathEntity.getPath());
-                libraryWatchService.registerPath(path, libraryId);
-            }
-        }
+        libraryWatchService.registerLibrary(mappedLibrary);
 
         refreshLibraryHealthSafely();
 
@@ -229,7 +228,7 @@ public class LibraryService {
         });
 
         auditService.log(AuditAction.LIBRARY_CREATED, "Library", libraryEntity.getId(), "Created library: " + libraryEntity.getName());
-        return toLibraryWithPathHealth(libraryEntity);
+        return mappedLibrary;
     }
 
     public void rescanLibrary(long libraryId) {

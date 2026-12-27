@@ -86,6 +86,8 @@ class FileUploadServiceTest {
     AuthenticationService authenticationService;
     @Mock
     BookdropMonitoringService bookdropMonitoringService;
+    @Mock
+    org.fable.service.library.LibraryProcessingService libraryProcessingService;
 
     AppProperties appProperties;
     BookdropInboxService bookdropInboxService;
@@ -107,7 +109,8 @@ class FileUploadServiceTest {
         service = new FileUploadService(
                 libraryRepository, bookRepository, bookAdditionalFileRepository,
                 appSettingService, appProperties, metadataExtractorFactory, additionalFileMapper, fileMovingHelper,
-                monitoringRegistrationService, auditService, authenticationService, bookdropInboxService, bookdropMonitoringService
+                monitoringRegistrationService, auditService, authenticationService, bookdropInboxService,
+                bookdropMonitoringService, libraryProcessingService
         );
     }
 

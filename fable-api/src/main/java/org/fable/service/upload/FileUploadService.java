@@ -7,6 +7,7 @@ import org.fable.mapper.AdditionalFileMapper;
 import org.fable.model.dto.BookFile;
 import org.fable.model.dto.Book;
 import org.fable.model.dto.BookMetadata;
+import org.fable.model.dto.settings.LibraryFile;
 import org.fable.model.entity.BookFileEntity;
 import org.fable.model.entity.BookEntity;
 import org.fable.model.entity.LibraryEntity;
@@ -23,6 +24,7 @@ import org.fable.model.dto.FableUser;
 import org.fable.service.bookdrop.BookdropInboxService;
 import org.fable.service.bookdrop.BookdropMonitoringService;
 import org.fable.service.file.FileMovingHelper;
+import org.fable.service.library.LibraryProcessingService;
 import org.fable.service.monitoring.MonitoringRegistrationService;
 import org.fable.service.metadata.extractor.MetadataExtractorFactory;
 import org.fable.util.PathPatternResolver;
@@ -38,6 +40,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.fable.model.enums.AuditAction;
 import org.fable.service.audit.AuditService;
@@ -65,6 +68,7 @@ public class FileUploadService {
     private final AuthenticationService authenticationService;
     private final BookdropInboxService bookdropInboxService;
     private final BookdropMonitoringService bookdropMonitoringService;
+    private final LibraryProcessingService libraryProcessingService;
 
     public void uploadFile(MultipartFile file, long libraryId, long pathId) {
         validateFile(file);
@@ -87,6 +91,22 @@ public class FileUploadService {
 
             validateFinalPath(finalPath);
             moveFileToFinalLocation(tempPath, finalPath);
+
+            if (!libraryEntity.isWatch() || !monitoringRegistrationService.isLibraryMonitored(libraryId)) {
+                Path normalizedRoot = Paths.get(libraryPathEntity.getPath()).toAbsolutePath().normalize();
+                Path normalizedFinal = finalPath.toAbsolutePath().normalize();
+                Path relPath = normalizedRoot.relativize(normalizedFinal);
+                String uploadedFileName = relPath.getFileName().toString();
+                String uploadedSubPath = relPath.getParent() != null ? relPath.getParent().toString() : "";
+                LibraryFile libraryFile = LibraryFile.builder()
+                        .libraryEntity(libraryEntity)
+                        .libraryPathEntity(libraryPathEntity)
+                        .fileSubPath(uploadedSubPath)
+                        .fileName(uploadedFileName)
+                        .bookFileType(fileExtension.getType())
+                        .build();
+                libraryProcessingService.processLibraryFiles(List.of(libraryFile), libraryEntity);
+            }
 
             log.info("File uploaded to final location: {}", finalPath);
             auditService.log(AuditAction.BOOK_UPLOADED, "Library", libraryId, "Uploaded file: " + originalFileName);
@@ -158,7 +178,7 @@ public class FileUploadService {
             }
             validateFinalPath(finalPath);
 
-            if (libraryId != null) {
+            if (libraryId != null && monitoringRegistrationService.isLibraryMonitored(libraryId)) {
                 log.debug("Unregistering library {} for monitoring", libraryId);
                 monitoringRegistrationService.unregisterLibrary(libraryId);
                 monitoringUnregistered = true;
@@ -178,7 +198,7 @@ public class FileUploadService {
         } finally {
             if (monitoringUnregistered) {
                 try {
-                    if (book.getLibrary() != null && book.getLibrary().getLibraryPaths() != null) {
+                    if (book.getLibrary() != null && book.getLibrary().isWatch() && book.getLibrary().getLibraryPaths() != null) {
                         for (LibraryPathEntity libPath : book.getLibrary().getLibraryPaths()) {
                             Path libraryRoot = Path.of(libPath.getPath());
                             log.debug("Re-registering library {} for monitoring", libraryId);

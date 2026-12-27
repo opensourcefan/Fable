@@ -308,29 +308,35 @@ public class BookDropService {
     }
 
     private void unregisterAffectedLibraries(Set<Long> libraryIds) {
+        int unregisteredCount = 0;
         for (Long libraryId : libraryIds) {
-            monitoringRegistrationService.unregisterLibrary(libraryId);
-            log.debug("Unregistered library {} from monitoring", libraryId);
+            if (monitoringRegistrationService.isLibraryMonitored(libraryId)) {
+                monitoringRegistrationService.unregisterLibrary(libraryId);
+                unregisteredCount++;
+                log.debug("Unregistered library {} from monitoring", libraryId);
+            }
         }
-        log.info("Unregistered {} libraries from monitoring", libraryIds.size());
+        log.info("Unregistered {} libraries from monitoring", unregisteredCount);
     }
 
     private void reregisterAffectedLibraries(Set<Long> libraryIds) {
+        int reregisteredCount = 0;
         for (Long libraryId : libraryIds) {
             try {
                 LibraryEntity library = libraryRepository.findById(libraryId).orElse(null);
-                if (library != null) {
+                if (library != null && library.isWatch()) {
                     for (LibraryPathEntity libPath : library.getLibraryPaths()) {
                         Path libraryRoot = Path.of(libPath.getPath());
                         monitoringRegistrationService.registerLibraryPaths(libraryId, libraryRoot);
                         log.debug("Re-registered library {} path {} for monitoring", libraryId, libraryRoot);
                     }
+                    reregisteredCount++;
                 }
             } catch (Exception e) {
                 log.warn("Failed to re-register library {} for monitoring: {}", libraryId, e.getMessage());
             }
         }
-        log.info("Re-registered {} libraries for monitoring", libraryIds.size());
+        log.info("Re-registered {} libraries for monitoring", reregisteredCount);
     }
 
     private void updateFinalResults(BookdropFinalizeResult results, AtomicInteger totalFilesProcessed, AtomicInteger failedCount) {

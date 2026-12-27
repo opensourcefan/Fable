@@ -193,10 +193,13 @@ public class BookDownloadService {
                 // Handle folder-based audiobooks - add all files from the folder
                 if (bookFile.isFolderBased() && Files.isDirectory(filePath)) {
                     String folderPrefix = bookFile.getFileName() + "/";
-                    List<Path> audioFiles = Files.list(filePath)
-                            .filter(Files::isRegularFile)
-                            .sorted(Comparator.comparing(p -> p.getFileName().toString()))
-                            .toList();
+                    List<Path> audioFiles;
+                    try (var stream = Files.list(filePath)) {
+                        audioFiles = stream
+                                .filter(Files::isRegularFile)
+                                .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                                .toList();
+                    }
 
                     for (Path audioFile : audioFiles) {
                         String entryName = folderPrefix + audioFile.getFileName().toString();
@@ -326,9 +329,10 @@ public class BookDownloadService {
     private ResponseEntity<Resource> downloadFolderAsZip(Path folderPath, String folderName) throws IOException {
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
 
-        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+        try (ZipOutputStream zos = new ZipOutputStream(baos);
+             var stream = Files.list(folderPath)) {
             // Get all files in the folder, sorted by name
-            List<Path> files = Files.list(folderPath)
+            List<Path> files = stream
                     .filter(Files::isRegularFile)
                     .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                     .toList();
