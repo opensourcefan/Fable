@@ -123,8 +123,8 @@ public class BookFileEntity {
             return getFullFilePath();
         }
         Path folderPath = getFullFilePath();
-        try {
-            return Files.list(folderPath)
+        try (var stream = Files.list(folderPath)) {
+            return stream
                     .filter(java.nio.file.Files::isRegularFile)
                     .filter(p -> {
                         String name = p.getFileName().toString().toLowerCase();

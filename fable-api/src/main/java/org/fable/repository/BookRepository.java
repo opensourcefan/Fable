@@ -151,10 +151,6 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
     List<BookEntity> findAllWithMetadataByLibraryIdAndIds(@Param("libraryId") Long libraryId, @Param("bookIds") Collection<Long> bookIds);
 
     @EntityGraph(attributePaths = {"metadata", "metadata.comicMetadata", "metadata.authors", "metadata.categories", "metadata.moods", "metadata.tags", "shelves", "libraryPath", "bookFiles"})
-    @Query("SELECT b FROM BookEntity b WHERE b.id IN :bookIds AND (b.deleted IS NULL OR b.deleted = false)")
-    List<BookEntity> findWithMetadataByIdsWithPagination(@Param("bookIds") Set<Long> bookIds, Pageable pageable);
-
-    @EntityGraph(attributePaths = {"metadata", "metadata.comicMetadata", "metadata.authors", "metadata.categories", "metadata.moods", "metadata.tags", "shelves", "libraryPath", "bookFiles"})
     @Query("SELECT b FROM BookEntity b WHERE b.library.id = :libraryId AND (b.deleted IS NULL OR b.deleted = false)")
     List<BookEntity> findAllWithMetadataByLibraryId(@Param("libraryId") Long libraryId);
 
@@ -571,9 +567,11 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
             """)
     List<BookEntity> findAllForRecommendation(@Param("excludeBookId") Long excludeBookId);
 
-    @EntityGraph(attributePaths = {"metadata", "metadata.authors", "metadata.categories", "metadata.moods", "metadata.tags", "libraryPath", "library", "bookFiles"})
-    @Query("SELECT b FROM BookEntity b WHERE (b.deleted IS NULL OR b.deleted = false)")
-    org.springframework.data.domain.Page<BookEntity> findAllWithSummaryMetadataPage(Pageable pageable);
+    @Query("SELECT b.id FROM BookEntity b WHERE (b.deleted IS NULL OR b.deleted = false)")
+    org.springframework.data.domain.Page<Long> findAllIdsPage(Pageable pageable);
+
+    @Query("SELECT b.id FROM BookEntity b WHERE b.library.id IN :libraryIds AND (b.deleted IS NULL OR b.deleted = false)")
+    org.springframework.data.domain.Page<Long> findAllIdsByLibraryIdsPage(@Param("libraryIds") Collection<Long> libraryIds, Pageable pageable);
 
     /**
      * Overrides {@link JpaSpecificationExecutor#findAll(Specification, Pageable)} with an
@@ -589,14 +587,6 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
     @EntityGraph(attributePaths = {"metadata", "metadata.comicMetadata", "libraryPath", "library"})
     @Query("SELECT b FROM BookEntity b WHERE (b.deleted IS NULL OR b.deleted = false)")
     org.springframework.data.domain.Page<BookEntity> findAllWithMetadataPage(Pageable pageable);
-
-    @EntityGraph(attributePaths = {"metadata", "metadata.authors", "metadata.categories", "metadata.moods", "metadata.tags", "libraryPath", "library", "bookFiles"})
-    @Query("SELECT b FROM BookEntity b WHERE b.library.id IN :libraryIds AND (b.deleted IS NULL OR b.deleted = false)")
-    org.springframework.data.domain.Page<BookEntity> findAllWithSummaryMetadataByLibraryIdsPage(@Param("libraryIds") Collection<Long> libraryIds, Pageable pageable);
-
-    @EntityGraph(attributePaths = {"metadata", "metadata.comicMetadata", "metadata.authors", "metadata.categories", "metadata.moods", "metadata.tags", "libraryPath", "library"})
-    @Query("SELECT b FROM BookEntity b WHERE b.library.id IN :libraryIds AND (b.deleted IS NULL OR b.deleted = false)")
-    org.springframework.data.domain.Page<BookEntity> findAllWithMetadataByLibraryIdsPage(@Param("libraryIds") Collection<Long> libraryIds, Pageable pageable);
 
     @EntityGraph(attributePaths = {"metadata", "metadata.comicMetadata"})
     @Query("SELECT b FROM BookEntity b WHERE (b.deleted IS NULL OR b.deleted = false) ORDER BY b.id")
