@@ -8,6 +8,7 @@ import org.fable.model.enums.TaskType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -27,7 +28,7 @@ public class TaskHistoryService {
     private final TaskHistoryRepository taskHistoryRepository;
     private final AuditService auditService;
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void createTask(String taskId, TaskType type, Long userId, Map<String, Object> options) {
         TaskHistoryEntity task = TaskHistoryEntity.builder()
                 .id(taskId)

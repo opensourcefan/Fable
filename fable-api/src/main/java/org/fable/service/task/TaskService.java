@@ -104,7 +104,7 @@ public class TaskService {
         if (orphaned.isEmpty()) {
             return;
         }
-        log.info("Recovering {} orphaned IN_PROGRESS tasks after restart", orphaned.size());
+        log.info("Recovering {} orphaned tasks after restart", orphaned.size());
         for (TaskHistoryEntity task : orphaned) {
             String message = "Server restarted during task execution";
             taskHistoryService.updateTaskStatus(task.getId(), TaskStatus.CANCELLED, message);
