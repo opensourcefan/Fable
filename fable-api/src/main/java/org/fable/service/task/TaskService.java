@@ -125,7 +125,6 @@ public class TaskService {
 
     public void rescheduleTask(TaskType taskType) {
         cancelScheduledTask(taskType);
-        taskCronService.getCronConfigOrDefault(taskType);
         var cronConfig = taskCronService.getCronConfigOrDefault(taskType);
 
         if (cronConfig.getEnabled() != null && cronConfig.getEnabled() && cronConfig.getCronExpression() != null) {
@@ -248,11 +247,23 @@ public class TaskService {
                 .status(TaskStatus.ACCEPTED)
                 .build();
         SecurityContext securityContext = SecurityContextHolder.getContext();
-        taskExecutor.execute(() ->
-                SecurityContextVirtualThread.runWithSecurityContext(securityContext, () ->
-                        executeAsyncTask(taskId, request, taskType, user)
-                )
-        );
+        try {
+            taskExecutor.execute(() ->
+                    SecurityContextVirtualThread.runWithSecurityContext(securityContext, () ->
+                            executeAsyncTask(taskId, request, taskType, user)
+                    )
+            );
+        } catch (Throwable t) {
+            if (!taskType.isParallel()) {
+                runningTasks.remove(taskType, taskId);
+            }
+            try {
+                taskHistoryService.updateTaskError(taskId, "Failed to submit async task: " + t.getMessage());
+            } catch (Exception historyEx) {
+                log.warn("Failed to record async submission failure for task {}: {}", taskId, historyEx.getMessage());
+            }
+            throw t;
+        }
         return response;
     }
 
@@ -292,8 +303,10 @@ public class TaskService {
                 log.info("Task {} was cancelled during execution", taskId);
                 taskHistoryService.updateTaskStatus(taskId, TaskStatus.CANCELLED, "Task was cancelled");
             } else if (responseStatus == TaskStatus.FAILED) {
-                String errorMessage = "Task finished with errors";
-                log.warn("Async task {} of type {} returned FAILED status", taskId, taskType);
+                String errorMessage = (response != null && response.getErrorMessage() != null && !response.getErrorMessage().isBlank())
+                        ? response.getErrorMessage()
+                        : "Task finished with errors";
+                log.warn("Async task {} of type {} returned FAILED status: {}", taskId, taskType, errorMessage);
                 taskHistoryService.updateTaskError(taskId, errorMessage);
                 if (request.isTriggeredByCron()) {
                     sendCronNotification(taskType, user, false, errorMessage, null);
@@ -312,7 +325,7 @@ public class TaskService {
             }
         } finally {
             if (!taskType.isParallel()) {
-                runningTasks.remove(taskType);
+                runningTasks.remove(taskType, taskId);
             }
             cancellationManager.unregisterWorker(taskId);
             cancellationManager.clearCancellation(taskId);
@@ -325,10 +338,33 @@ public class TaskService {
             taskHistoryService.updateTaskStatus(taskId, TaskStatus.IN_PROGRESS, "Task execution started");
             request.setTaskId(taskId);
             TaskCreateResponse response = executeTask(request);
-            response.setTaskId(taskId);
-            taskHistoryService.updateTaskStatus(taskId, TaskStatus.COMPLETED, "Task completed successfully");
-            if (request.isTriggeredByCron()) {
-                sendCronNotification(taskType, user, true, null, response.getItemsAffected());
+            if (response == null) {
+                response = TaskCreateResponse.builder()
+                        .taskId(taskId)
+                        .taskType(taskType)
+                        .status(TaskStatus.COMPLETED)
+                        .build();
+            } else {
+                response.setTaskId(taskId);
+            }
+
+            TaskStatus responseStatus = response.getStatus();
+            if (responseStatus == TaskStatus.CANCELLED) {
+                taskHistoryService.updateTaskStatus(taskId, TaskStatus.CANCELLED, "Task was cancelled");
+            } else if (responseStatus == TaskStatus.FAILED) {
+                String errorMessage = (response.getErrorMessage() != null && !response.getErrorMessage().isBlank())
+                        ? response.getErrorMessage()
+                        : "Task finished with errors";
+                log.warn("Sync task {} of type {} returned FAILED status: {}", taskId, taskType, errorMessage);
+                taskHistoryService.updateTaskError(taskId, errorMessage);
+                if (request.isTriggeredByCron()) {
+                    sendCronNotification(taskType, user, false, errorMessage, null);
+                }
+            } else {
+                taskHistoryService.updateTaskStatus(taskId, TaskStatus.COMPLETED, "Task completed successfully");
+                if (request.isTriggeredByCron()) {
+                    sendCronNotification(taskType, user, true, null, response.getItemsAffected());
+                }
             }
             return response;
         } catch (Exception e) {
@@ -340,7 +376,7 @@ public class TaskService {
             throw e;
         } finally {
             if (!taskType.isParallel()) {
-                runningTasks.remove(taskType);
+                runningTasks.remove(taskType, taskId);
             }
         }
     }
@@ -381,21 +417,25 @@ public class TaskService {
             task.validatePermissions(user, request);
         }
 
+        String taskId = UUID.randomUUID().toString();
         if (!taskType.isParallel()) {
-            String existingTaskId = runningTasks.putIfAbsent(taskType, "");
+            String existingTaskId = runningTasks.putIfAbsent(taskType, taskId);
             if (existingTaskId != null) {
                 log.warn("Task of type {} is already running, rejecting new request", taskType);
                 throw new APIException("A task of type " + taskType + " is already running. Please wait for it to complete.", HttpStatus.CONFLICT);
             }
         }
-        String taskId = UUID.randomUUID().toString();
-        if (!taskType.isParallel()) {
-            runningTasks.put(taskType, taskId);
+        try {
+            Map<String, Object> options = new java.util.HashMap<>(convertOptionsToMap(request.getOptions()));
+            options.put("triggeredByCron", request.isTriggeredByCron());
+            taskHistoryService.createTask(taskId, taskType, user.getId(), options);
+            return taskId;
+        } catch (Throwable t) {
+            if (!taskType.isParallel()) {
+                runningTasks.remove(taskType, taskId);
+            }
+            throw t;
         }
-        Map<String, Object> options = new java.util.HashMap<>(convertOptionsToMap(request.getOptions()));
-        options.put("triggeredByCron", request.isTriggeredByCron());
-        taskHistoryService.createTask(taskId, taskType, user.getId(), options);
-        return taskId;
     }
 
     @SuppressWarnings("unchecked")

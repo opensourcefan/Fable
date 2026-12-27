@@ -1,9 +1,11 @@
 package org.fable.repository;
 
 import org.fable.model.entity.MetadataFetchJobEntity;
+import org.fable.model.enums.MetadataFetchTaskStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -18,6 +20,10 @@ public interface MetadataFetchJobRepository extends JpaRepository<MetadataFetchJ
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM MetadataFetchJobEntity")
     int deleteAllRecords();
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM MetadataFetchJobEntity j WHERE j.status <> :status")
+    int deleteAllByStatusNot(@Param("status") MetadataFetchTaskStatus status);
 
     @Query("SELECT COUNT(m) FROM MetadataFetchJobEntity m")
     long countAll();

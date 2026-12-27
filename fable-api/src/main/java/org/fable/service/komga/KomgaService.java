@@ -1,5 +1,6 @@
 package org.fable.service.komga;
 
+import org.fable.config.security.service.AuthenticationService;
 import org.fable.mapper.komga.KomgaMapper;
 import org.fable.model.dto.MagicShelf;
 import org.fable.model.dto.komga.*;
@@ -43,6 +44,7 @@ public class KomgaService {
     private final CbxReaderService cbxReaderService;
     private final PdfReaderService pdfReaderService;
     private final AppSettingService appSettingService;
+    private final AuthenticationService authenticationService;
 
     public List<KomgaLibraryDto> getAllLibraries() {
         return libraryRepository.findAll().stream()
@@ -199,11 +201,24 @@ public class KomgaService {
     }
 
     public KomgaPageableDto<KomgaBookDto> getAllBooks(Long libraryId, int page, int size) {
-        Page<BookEntity> bookPage = libraryId != null
-                ? bookRepository.findAllWithSummaryMetadataByLibraryIdsPage(List.of(libraryId), PageRequest.of(page, size))
-                : bookRepository.findAllWithSummaryMetadataPage(PageRequest.of(page, size));
+        Page<Long> idPage = libraryId != null
+                ? bookRepository.findAllIdsByLibraryIdsPage(List.of(libraryId), PageRequest.of(page, size))
+                : bookRepository.findAllIdsPage(PageRequest.of(page, size));
 
-        List<KomgaBookDto> content = bookPage.getContent().stream()
+        List<Long> orderedIds = idPage.getContent();
+        List<BookEntity> orderedBooks;
+        if (orderedIds.isEmpty()) {
+            orderedBooks = List.of();
+        } else {
+            Map<Long, BookEntity> byId = bookRepository.findAllWithSummaryMetadataByIds(new HashSet<>(orderedIds)).stream()
+                    .collect(Collectors.toMap(BookEntity::getId, b -> b, (a, b) -> a));
+            orderedBooks = orderedIds.stream()
+                    .map(byId::get)
+                    .filter(Objects::nonNull)
+                    .toList();
+        }
+
+        List<KomgaBookDto> content = orderedBooks.stream()
                 .map(book -> komgaMapper.toKomgaBookDto(book))
                 .collect(Collectors.toList());
         
@@ -212,10 +227,10 @@ public class KomgaService {
                 .number(page)
                 .size(size)
                 .numberOfElements(content.size())
-                .totalElements((int) bookPage.getTotalElements())
-                .totalPages(bookPage.getTotalPages())
+                .totalElements((int) idPage.getTotalElements())
+                .totalPages(idPage.getTotalPages())
                 .first(page == 0)
-                .last(bookPage.isLast())
+                .last(idPage.isLast())
                 .empty(content.isEmpty())
                 .build();
     }
@@ -285,7 +300,13 @@ public class KomgaService {
     public KomgaPageableDto<KomgaCollectionDto> getCollections(int page, int size, boolean unpaged) {
         log.debug("Getting collections, page: {}, size: {}, unpaged: {}", page, size, unpaged);
         
-        List<MagicShelf> magicShelves = magicShelfService.getUserShelves();
+        List<MagicShelf> magicShelves;
+        var opdsUser = authenticationService.getOpdsUser();
+        if (opdsUser != null && opdsUser.getOpdsUserV2() != null && opdsUser.getOpdsUserV2().getUserId() != null) {
+            magicShelves = magicShelfService.getUserShelvesForOpds(opdsUser.getOpdsUserV2().getUserId());
+        } else {
+            magicShelves = magicShelfService.getUserShelves();
+        }
         log.debug("Found {} magic shelves", magicShelves.size());
         
         // Convert to collection DTOs - for now, series count is 0 since we don't have 
@@ -339,19 +360,23 @@ public class KomgaService {
         BookEntity book = bookRepository.findById(bookId)
                 .orElseThrow(() -> new RuntimeException("Book not found: " + bookId));
 
-        boolean isPDF = book.getPrimaryBookFile().getBookType() == BookFileType.PDF;
-     
+        var primaryFile = book.getPrimaryBookFile();
+        if (primaryFile == null) {
+            throw new IOException("Book has no primary file: " + bookId);
+        }
+        BookFileType bookType = primaryFile.getBookType();
+        if (bookType != BookFileType.PDF && bookType != BookFileType.CBX) {
+            throw new IOException("Unsupported book type for page image: " + bookType);
+        }
+
         // Stream the page to a ByteArrayOutputStream
         // streamPageImage will throw if page does not exist
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
 
-        // Make sure pages are cached
-        if (isPDF) {
-            cbxReaderService.getAvailablePages(bookId);
-            cbxReaderService.streamPageImage(bookId, pageNumber, outputStream);
-        } else {
-            pdfReaderService.getAvailablePages(bookId);
+        if (bookType == BookFileType.PDF) {
             pdfReaderService.streamPageImage(bookId, pageNumber, outputStream);
+        } else {
+            cbxReaderService.streamPageImage(bookId, pageNumber, outputStream);
         }
         
         byte[] imageData = outputStream.toByteArray();

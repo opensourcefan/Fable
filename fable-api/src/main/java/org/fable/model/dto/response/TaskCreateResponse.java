@@ -16,4 +16,5 @@ public class TaskCreateResponse {
     private TaskType taskType;
     private TaskStatus status;
     private Integer itemsAffected;
+    private String errorMessage;
 }

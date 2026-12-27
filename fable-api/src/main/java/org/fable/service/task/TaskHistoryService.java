@@ -89,6 +89,8 @@ public class TaskHistoryService {
             if (status == TaskStatus.COMPLETED || status == TaskStatus.FAILED) {
                 task.setCompletedAt(LocalDateTime.now());
                 task.setProgressPercentage(100);
+            } else if (status == TaskStatus.CANCELLED) {
+                task.setCompletedAt(LocalDateTime.now());
             }
 
             taskHistoryRepository.save(task);
@@ -109,7 +111,7 @@ public class TaskHistoryService {
 
     @Transactional(readOnly = true)
     public List<TaskHistoryEntity> getOrphanedInProgressTasks() {
-        return taskHistoryRepository.findByStatus(TaskStatus.IN_PROGRESS);
+        return taskHistoryRepository.findByStatusIn(List.of(TaskStatus.ACCEPTED, TaskStatus.IN_PROGRESS));
     }
 
     @Transactional(readOnly = true)

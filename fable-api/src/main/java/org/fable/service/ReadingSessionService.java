@@ -450,7 +450,7 @@ public class ReadingSessionService {
 
         for (ProgressPercentDto row : progressRows) {
             float maxPercent = maxProgress(row);
-            int pct = Math.round(maxPercent * 100);
+            int pct = Math.round(maxPercent);
             if (pct <= 0) bucketCounts[0]++;
             else if (pct <= 25) bucketCounts[1]++;
             else if (pct <= 50) bucketCounts[2]++;
@@ -487,7 +487,10 @@ public class ReadingSessionService {
 
     private float maxProgress(ProgressPercentDto row) {
         float max = 0f;
-        if (row.getKoreaderProgressPercent() != null) max = Math.max(max, row.getKoreaderProgressPercent());
+        if (row.getKoreaderProgressPercent() != null) {
+            float kr = row.getKoreaderProgressPercent();
+            max = Math.max(max, kr <= 1.0f ? kr * 100f : kr);
+        }
         if (row.getKoboProgressPercent() != null) max = Math.max(max, row.getKoboProgressPercent());
         if (row.getEpubProgressPercent() != null) max = Math.max(max, row.getEpubProgressPercent());
         if (row.getPdfProgressPercent() != null) max = Math.max(max, row.getPdfProgressPercent());
@@ -656,7 +659,7 @@ public class ReadingSessionService {
 
         for (var dto : progressList) {
             float maxProg = dto.getMaxProgress() != null ? dto.getMaxProgress() : 0f;
-            if (maxProg >= 0.98f) {
+            if (maxProg >= 98f) {
                 completed++;
             } else if (maxProg > 0f) {
                 inProgress.add(ListeningCompletionResponse.AudiobookCompletionEntry.builder()
@@ -727,10 +730,10 @@ public class ReadingSessionService {
             float maxProg = dto.getMaxProgress() != null ? dto.getMaxProgress() : 0f;
             if (maxProg > 0f) {
                 totalStarted++;
-                if (maxProg >= 0.25f) reached25++;
-                if (maxProg >= 0.50f) reached50++;
-                if (maxProg >= 0.75f) reached75++;
-                if (maxProg >= 0.98f) completed++;
+                if (maxProg >= 25f) reached25++;
+                if (maxProg >= 50f) reached50++;
+                if (maxProg >= 75f) reached75++;
+                if (maxProg >= 98f) completed++;
             }
         }
 

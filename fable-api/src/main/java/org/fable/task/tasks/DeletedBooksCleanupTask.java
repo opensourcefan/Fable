@@ -53,7 +53,8 @@ public class DeletedBooksCleanupTask implements Task {
                     .itemsAffected(deletedCount);
         } catch (Exception e) {
             log.error("{}: Error cleaning up deleted books", getTaskType(), e);
-            builder.status(TaskStatus.FAILED);
+            builder.status(TaskStatus.FAILED)
+                    .errorMessage(e.getMessage());
         }
 
         long endTime = System.currentTimeMillis();

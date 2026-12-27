@@ -52,9 +52,15 @@ class KomgaServiceTest {
     
     @Mock
     private CbxReaderService cbxReaderService;
-    
+
+    @Mock
+    private org.fable.service.reader.PdfReaderService pdfReaderService;
+
     @Mock
     private AppSettingService appSettingService;
+
+    @Mock
+    private org.fable.config.security.service.AuthenticationService authenticationService;
 
     @InjectMocks
     private KomgaService komgaService;
@@ -275,8 +281,12 @@ class KomgaServiceTest {
 
     @Test
     void shouldPageAllBooksWithRepositoryPagination() {
-        when(bookRepository.findAllWithSummaryMetadataByLibraryIdsPage(eq(List.of(1L)), any(PageRequest.class)))
-                .thenReturn(new PageImpl<>(seriesBooks.subList(0, 10), PageRequest.of(0, 10), seriesBooks.size()));
+        List<BookEntity> pageSlice = seriesBooks.subList(0, 10);
+        List<Long> pageIds = pageSlice.stream().map(BookEntity::getId).toList();
+        when(bookRepository.findAllIdsByLibraryIdsPage(eq(List.of(1L)), any(PageRequest.class)))
+                .thenReturn(new PageImpl<>(pageIds, PageRequest.of(0, 10), seriesBooks.size()));
+        when(bookRepository.findAllWithSummaryMetadataByIds(new java.util.HashSet<>(pageIds)))
+                .thenReturn(pageSlice);
 
         for (int i = 0; i < 10; i++) {
             BookEntity book = seriesBooks.get(i);
