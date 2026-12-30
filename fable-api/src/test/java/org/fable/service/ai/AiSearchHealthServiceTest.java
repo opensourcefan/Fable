@@ -25,9 +25,6 @@ class AiSearchHealthServiceTest {
     @Mock
     private AppSettingService appSettingService;
 
-    @Mock
-    private AiServiceEndpointResolver endpointResolver;
-
     private AppProperties appProperties;
     private AppSettings appSettings;
 
@@ -54,7 +51,7 @@ class AiSearchHealthServiceTest {
         AtomicInteger probeCalls = new AtomicInteger(0);
 
         AiSearchHealthService service = new AiSearchHealthService(
-                appProperties, appSettingService, endpointResolver, new ObjectMapper()
+                appProperties, appSettingService, new ObjectMapper()
         ) {
             @Override
             RestClient buildHealthRestClient() {
@@ -91,7 +88,7 @@ class AiSearchHealthServiceTest {
         AtomicInteger probeCalls = new AtomicInteger(0);
 
         AiSearchHealthService service = new AiSearchHealthService(
-                appProperties, appSettingService, endpointResolver, new ObjectMapper()
+                appProperties, appSettingService, new ObjectMapper()
         ) {
             @Override
             RestClient buildHealthRestClient() {
@@ -102,5 +99,32 @@ class AiSearchHealthServiceTest {
 
         assertThat(service.getActiveEmbeddingModel()).isNull();
         assertThat(probeCalls.get()).isZero();
+    }
+
+    @Test
+    void getStatus_surfacesHttpErrorResponsesInsteadOfSwallowingJsonBody() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(0), 0);
+        server.createContext("/health", exchange -> {
+            byte[] body = "{\"detail\":\"Unauthorized\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(401, body.length);
+            try (java.io.OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try {
+            appProperties.getAiSearch().setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+            when(appSettingService.getAppSettings()).thenReturn(appSettings);
+            AiSearchHealthService service = new AiSearchHealthService(appProperties, appSettingService, new ObjectMapper());
+
+            AiServiceStatus status = service.getStatus(true);
+
+            assertThat(status.getStatus()).isEqualTo("UNAVAILABLE");
+            assertThat(status.isServiceReachable()).isFalse();
+            assertThat(status.getError()).contains("401");
+        } finally {
+            server.stop(0);
+        }
     }
 }

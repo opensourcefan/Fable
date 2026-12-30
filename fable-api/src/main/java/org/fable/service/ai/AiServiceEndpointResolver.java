@@ -11,15 +11,23 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Component
 @RequiredArgsConstructor
 public class AiServiceEndpointResolver {
 
     private static final Set<String> DOCKER_INTERNAL_HOSTS = Set.of("app-ai-panel", "fable-ai-panel", "ai-panel");
+    static final long RESOLVED_CACHE_TTL_MS = 15_000L;
+
+    public record ResolvedEndpoint(String baseUrl, Map<String, Object> healthPayload) {}
+
+    private record CachedBaseUrl(String configuredUrl, String resolvedUrl, long expiresAtMs) {}
 
     private final AppProperties appProperties;
+    private final AtomicReference<CachedBaseUrl> resolvedCache = new AtomicReference<>();
 
     public String getConfiguredBaseUrl() {
         return normalize(appProperties.getAi().getBaseUrl());
@@ -36,21 +44,48 @@ public class AiServiceEndpointResolver {
         return new ArrayList<>(candidates);
     }
 
-    public String resolveBaseUrl(RestClient restClient) {
-        Exception lastFailure = null;
+    public void invalidateCache() {
+        resolvedCache.set(null);
+    }
 
-        for (String candidate : getCandidateBaseUrls()) {
+    public String resolveBaseUrl(RestClient restClient) {
+        String configured = getConfiguredBaseUrl();
+        long now = System.currentTimeMillis();
+        CachedBaseUrl cached = resolvedCache.get();
+        if (cached != null
+                && now < cached.expiresAtMs()
+                && Objects.equals(cached.configuredUrl(), configured)) {
+            return cached.resolvedUrl();
+        }
+        return resolveBaseUrlWithHealth(restClient).baseUrl();
+    }
+
+    @SuppressWarnings("unchecked")
+    public ResolvedEndpoint resolveBaseUrlWithHealth(RestClient restClient) {
+        Exception lastFailure = null;
+        String configured = getConfiguredBaseUrl();
+
+        LinkedHashSet<String> orderedCandidates = new LinkedHashSet<>();
+        CachedBaseUrl cached = resolvedCache.get();
+        if (cached != null && Objects.equals(cached.configuredUrl(), configured)) {
+            orderedCandidates.add(cached.resolvedUrl());
+        }
+        orderedCandidates.addAll(getCandidateBaseUrls());
+
+        for (String candidate : orderedCandidates) {
             try {
-                restClient.get()
+                Map<String, Object> payload = restClient.get()
                         .uri(candidate + "/health")
                         .retrieve()
-                        .body(String.class);
-                return candidate;
+                        .body(Map.class);
+                resolvedCache.set(new CachedBaseUrl(configured, candidate, System.currentTimeMillis() + RESOLVED_CACHE_TTL_MS));
+                return new ResolvedEndpoint(candidate, payload);
             } catch (Exception ex) {
                 lastFailure = ex;
             }
         }
 
+        resolvedCache.set(null);
         throw new IllegalStateException("Could not reach AI service using configured or fallback endpoints.", lastFailure);
     }
 

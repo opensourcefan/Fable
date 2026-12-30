@@ -19,17 +19,19 @@ public interface ComicPanelFlowRepository extends JpaRepository<ComicPanelFlowEn
 
     Optional<ComicPanelFlowEntity> findByBookIdAndUserId(Long bookId, Long userId);
 
-    @EntityGraph(attributePaths = {"book", "book.metadata", "book.bookFiles"})
-    List<ComicPanelFlowEntity> findAllByUserId(Long userId);
+    @EntityGraph(attributePaths = {"book", "book.metadata"})
+    @Query("SELECT cpf FROM ComicPanelFlowEntity cpf WHERE cpf.user.id = :userId AND (cpf.book.deleted IS NULL OR cpf.book.deleted = false)")
+    List<ComicPanelFlowEntity> findAllByUserId(@Param("userId") Long userId);
 
-    @EntityGraph(attributePaths = {"book", "book.metadata", "book.bookFiles"})
-    List<ComicPanelFlowEntity> findAllByUserIdAndBookLibraryId(Long userId, Long libraryId);
+    @EntityGraph(attributePaths = {"book", "book.metadata"})
+    @Query("SELECT cpf FROM ComicPanelFlowEntity cpf WHERE cpf.user.id = :userId AND cpf.book.library.id = :libraryId AND (cpf.book.deleted IS NULL OR cpf.book.deleted = false)")
+    List<ComicPanelFlowEntity> findAllByUserIdAndBookLibraryId(@Param("userId") Long userId, @Param("libraryId") Long libraryId);
 
     long deleteByBookIdAndUserId(Long bookId, Long userId);
 
     long deleteByUserId(Long userId);
 
-    @Query("SELECT cpf.book.id FROM ComicPanelFlowEntity cpf WHERE cpf.user.id = :userId AND cpf.book.id IN :bookIds")
+    @Query("SELECT cpf.book.id FROM ComicPanelFlowEntity cpf WHERE cpf.user.id = :userId AND cpf.book.id IN :bookIds AND (cpf.book.deleted IS NULL OR cpf.book.deleted = false)")
     List<Long> findScannedBookIdsByUserIdAndBookIdIn(@Param("userId") Long userId,
                                                      @Param("bookIds") Collection<Long> bookIds);
 
@@ -38,6 +40,7 @@ public interface ComicPanelFlowRepository extends JpaRepository<ComicPanelFlowEn
            COALESCE(SUM(LENGTH(cpf.flowData)), 0) as storedBytes
         FROM ComicPanelFlowEntity cpf
         WHERE cpf.user.id = :userId
+            AND (cpf.book.deleted IS NULL OR cpf.book.deleted = false)
         """)
     AiPanelFlowStatsProjection findStatsByUserId(@Param("userId") Long userId);
 
@@ -47,6 +50,7 @@ public interface ComicPanelFlowRepository extends JpaRepository<ComicPanelFlowEn
         FROM ComicPanelFlowEntity cpf
         WHERE cpf.user.id = :userId
             AND cpf.book.library.id = :libraryId
+            AND (cpf.book.deleted IS NULL OR cpf.book.deleted = false)
         """)
     AiPanelFlowStatsProjection findStatsByUserIdAndLibraryId(@Param("userId") Long userId,
                                                              @Param("libraryId") Long libraryId);
@@ -57,6 +61,7 @@ public interface ComicPanelFlowRepository extends JpaRepository<ComicPanelFlowEn
         FROM ComicPanelFlowEntity cpf
         WHERE cpf.user.id = :userId
             AND cpf.book.library.id = :libraryId
+            AND (cpf.book.deleted IS NULL OR cpf.book.deleted = false)
         GROUP BY cpf.book.libraryPath.id
         """)
     List<Object[]> findScannedCountsByLibraryPath(@Param("userId") Long userId,

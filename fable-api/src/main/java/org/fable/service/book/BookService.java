@@ -270,26 +270,26 @@ public class BookService {
         }
 
         List<org.fable.repository.projection.AiSearchBookStatusProjection> statuses = bookRepository.findBookIdsWithAiSearchEmbeddings(userId, bookIds);
-        Map<Long, String> modelMap = statuses.stream()
-                .collect(Collectors.toMap(
-                    org.fable.repository.projection.AiSearchBookStatusProjection::getBookId,
-                    org.fable.repository.projection.AiSearchBookStatusProjection::getEmbeddingModel,
-                    (v1, v2) -> v1 // In case of duplicates, keep the first
-                ));
+        Map<Long, String> modelMap = new HashMap<>();
+        for (var status : statuses) {
+            if (status.getBookId() != null) {
+                modelMap.putIfAbsent(status.getBookId(), status.getEmbeddingModel());
+            }
+        }
 
         final String activeModel = (!modelMap.isEmpty() && aiSearchHealthService != null)
             ? aiSearchHealthService.getActiveEmbeddingModel()
             : null;
 
         for (Book book : books) {
-            String embeddedModel = modelMap.get(book.getId());
-            if (embeddedModel == null) {
+            if (book.getId() == null || !modelMap.containsKey(book.getId())) {
                 book.setHasAiSearchData(false);
                 book.setHasMismatchedAiSearchData(false);
                 book.setAiSearchEmbeddingModel(null);
             } else {
+                String embeddedModel = modelMap.get(book.getId());
                 book.setHasAiSearchData(true);
-                boolean isMismatch = activeModel != null && !activeModel.equals(embeddedModel);
+                boolean isMismatch = activeModel != null && embeddedModel != null && !activeModel.equals(embeddedModel);
                 book.setHasMismatchedAiSearchData(isMismatch);
                 book.setAiSearchEmbeddingModel(embeddedModel);
             }
@@ -310,12 +310,12 @@ public class BookService {
         }
 
         List<org.fable.repository.projection.AiSearchBookStatusProjection> statuses = bookRepository.findBookIdsWithAiSearchEmbeddings(userId, bookIds);
-        Map<Long, String> embeddedBookModels = statuses.stream()
-                .collect(Collectors.toMap(
-                    org.fable.repository.projection.AiSearchBookStatusProjection::getBookId,
-                    org.fable.repository.projection.AiSearchBookStatusProjection::getEmbeddingModel,
-                    (v1, v2) -> v1 // In case of duplicates, keep the first
-                ));
+        Map<Long, String> embeddedBookModels = new HashMap<>();
+        for (var status : statuses) {
+            if (status.getBookId() != null) {
+                embeddedBookModels.putIfAbsent(status.getBookId(), status.getEmbeddingModel());
+            }
+        }
 
         final String activeModel = (!embeddedBookModels.isEmpty() && aiSearchHealthService != null)
             ? aiSearchHealthService.getActiveEmbeddingModel()

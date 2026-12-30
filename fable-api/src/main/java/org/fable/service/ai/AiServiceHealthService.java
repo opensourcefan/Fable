@@ -40,15 +40,9 @@ public class AiServiceHealthService {
                     .requestFactory(buildRequestFactory())
                     .build();
 
-            String resolvedBaseUrl = aiServiceEndpointResolver.resolveBaseUrl(restClient);
+            AiServiceEndpointResolver.ResolvedEndpoint resolved = aiServiceEndpointResolver.resolveBaseUrlWithHealth(restClient);
 
-            @SuppressWarnings("unchecked")
-            Map<String, Object> healthPayload = restClient.get()
-                .uri(resolvedBaseUrl + "/health")
-                    .retrieve()
-                .body(Map.class);
-
-            return mapHealthPayload(resolvedBaseUrl, healthPayload);
+            return mapHealthPayload(resolved.baseUrl(), resolved.healthPayload());
         } catch (Exception ex) {
             return AiServiceStatus.builder()
                     .enabled(true)
@@ -168,6 +162,7 @@ public class AiServiceHealthService {
     }
 
     public java.util.Map<String, Object> triggerReload() {
+        aiServiceEndpointResolver.invalidateCache();
         boolean enabled = appSettingService.getAppSettings().isAiPanelDetectionEnabled();
         if (!enabled) {
             return java.util.Map.of("triggered", false, "reason", "AI panel detection is disabled.");

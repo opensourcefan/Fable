@@ -615,28 +615,28 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
     @Query(value = "DELETE FROM book_embeddings WHERE book_id IN :bookIds AND user_id = :userId", nativeQuery = true)
     int deleteBookEmbeddings(@Param("bookIds") Collection<Long> bookIds, @Param("userId") Long userId);
 
-    @Query(value = "SELECT e.embedding_model as model, count(distinct e.book_id) as count FROM book_embeddings e WHERE e.user_id = :userId GROUP BY e.embedding_model", nativeQuery = true)
+    @Query(value = "SELECT e.embedding_model as model, count(distinct e.book_id) as count FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND (b.deleted IS NULL OR b.deleted = false) GROUP BY e.embedding_model", nativeQuery = true)
     List<org.fable.repository.projection.EmbeddingStatsProjection> getEmbeddingStats(@Param("userId") Long userId);
 
-    @Query(value = "SELECT e.embedding_model as model, count(distinct e.book_id) as count FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND b.library_id = :libraryId GROUP BY e.embedding_model", nativeQuery = true)
+    @Query(value = "SELECT e.embedding_model as model, count(distinct e.book_id) as count FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND b.library_id = :libraryId AND (b.deleted IS NULL OR b.deleted = false) GROUP BY e.embedding_model", nativeQuery = true)
     List<org.fable.repository.projection.EmbeddingStatsProjection> getEmbeddingStatsByLibraryId(@Param("userId") Long userId, @Param("libraryId") Long libraryId);
 
-    @Query(value = "SELECT COUNT(*) FROM book_embeddings WHERE user_id = :userId", nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND (b.deleted IS NULL OR b.deleted = false)", nativeQuery = true)
     long countTotalChunksByUserId(@Param("userId") Long userId);
 
-    @Query(value = "SELECT COUNT(*) FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND b.library_id = :libraryId", nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND b.library_id = :libraryId AND (b.deleted IS NULL OR b.deleted = false)", nativeQuery = true)
     long countTotalChunksByUserIdAndLibraryId(@Param("userId") Long userId, @Param("libraryId") Long libraryId);
 
-    @Query(value = "SELECT COALESCE(SUM(LENGTH(chunk_text) + LENGTH(embedding_vector)), 0) FROM book_embeddings WHERE user_id = :userId", nativeQuery = true)
+    @Query(value = "SELECT COALESCE(SUM(COALESCE(LENGTH(e.chunk_text), 0) + COALESCE(LENGTH(e.embedding_vector), 0) + COALESCE(LENGTH(e.embedding_blob), 0)), 0) FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND (b.deleted IS NULL OR b.deleted = false)", nativeQuery = true)
     long sumStoredBytesByUserId(@Param("userId") Long userId);
 
-    @Query(value = "SELECT COALESCE(SUM(LENGTH(e.chunk_text) + LENGTH(e.embedding_vector)), 0) FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND b.library_id = :libraryId", nativeQuery = true)
+    @Query(value = "SELECT COALESCE(SUM(COALESCE(LENGTH(e.chunk_text), 0) + COALESCE(LENGTH(e.embedding_vector), 0) + COALESCE(LENGTH(e.embedding_blob), 0)), 0) FROM book_embeddings e JOIN book b ON e.book_id = b.id WHERE e.user_id = :userId AND b.library_id = :libraryId AND (b.deleted IS NULL OR b.deleted = false)", nativeQuery = true)
     long sumStoredBytesByUserIdAndLibraryId(@Param("userId") Long userId, @Param("libraryId") Long libraryId);
 
-    @Query("SELECT COUNT(b) FROM BookEntity b WHERE b.markedForAiSearch = true AND (b.deleted IS NULL OR b.deleted = false)")
+    @Query("SELECT COUNT(b) FROM BookEntity b WHERE b.markedForAiSearch = true AND (b.deleted IS NULL OR b.deleted = false) AND (b.staged IS NULL OR b.staged = false)")
     long countMarkedForAiSearch();
 
-    @Query("SELECT COUNT(b) FROM BookEntity b WHERE b.markedForAiSearch = true AND b.library.id = :libraryId AND (b.deleted IS NULL OR b.deleted = false)")
+    @Query("SELECT COUNT(b) FROM BookEntity b WHERE b.markedForAiSearch = true AND b.library.id = :libraryId AND (b.deleted IS NULL OR b.deleted = false) AND (b.staged IS NULL OR b.staged = false)")
     long countMarkedForAiSearchByLibraryId(@Param("libraryId") Long libraryId);
 
     @Query("SELECT COUNT(b) FROM BookEntity b WHERE (b.deleted IS NULL OR b.deleted = false)")
@@ -647,10 +647,10 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
     @Query("UPDATE BookEntity b SET b.markedForAiSearch = :marked WHERE b.id IN :bookIds")
     void updateMarkedForAiSearch(@Param("bookIds") Collection<Long> bookIds, @Param("marked") boolean marked);
 
-    @Query("SELECT b.id FROM BookEntity b WHERE b.markedForAiSearch = true AND (b.deleted IS NULL OR b.deleted = false)")
+    @Query("SELECT b.id FROM BookEntity b WHERE b.markedForAiSearch = true AND (b.deleted IS NULL OR b.deleted = false) AND (b.staged IS NULL OR b.staged = false)")
     List<Long> findBookIdsByMarkedForAiSearchTrue();
 
-    @Query("SELECT b.id as id, m.title as title, l.name as libraryName FROM BookEntity b JOIN b.library l LEFT JOIN b.metadata m WHERE b.markedForAiSearch = true AND (b.deleted IS NULL OR b.deleted = false)")
+    @Query("SELECT b.id as id, m.title as title, l.name as libraryName FROM BookEntity b JOIN b.library l LEFT JOIN b.metadata m WHERE b.markedForAiSearch = true AND (b.deleted IS NULL OR b.deleted = false) AND (b.staged IS NULL OR b.staged = false)")
     List<org.fable.repository.projection.MarkedBookProjection> findMarkedBooksInfo();
 
     @Query("SELECT COALESCE(m.title, '') FROM BookEntity b LEFT JOIN b.metadata m WHERE b.id = :bookId")

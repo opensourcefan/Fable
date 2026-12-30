@@ -4,11 +4,14 @@ import lombok.RequiredArgsConstructor;
 import org.fable.config.AppProperties;
 import org.fable.model.dto.ai.AiServiceStatus;
 import org.fable.service.appsettings.AppSettingService;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,7 +27,6 @@ public class AiSearchHealthService {
 
     private final AppProperties appProperties;
     private final AppSettingService appSettingService;
-    private final AiServiceEndpointResolver aiServiceEndpointResolver;
     private final ObjectMapper objectMapper;
     private final AtomicReference<CachedStatus> statusCache = new AtomicReference<>();
 
@@ -248,7 +250,7 @@ public class AiSearchHealthService {
         byte[] bytes = restClient.post()
                 .uri(uri)
                 .body(body != null ? body : Map.of())
-                .exchange((request, response) -> response.getBody().readAllBytes());
+                .exchange((request, response) -> readResponseOrThrow(response));
         if (bytes == null || bytes.length == 0) {
             return Map.of();
         }
@@ -263,7 +265,7 @@ public class AiSearchHealthService {
     private Map<String, Object> getForMap(RestClient restClient, String uri) {
         byte[] bytes = restClient.get()
                 .uri(uri)
-                .exchange((request, response) -> response.getBody().readAllBytes());
+                .exchange((request, response) -> readResponseOrThrow(response));
         if (bytes == null || bytes.length == 0) {
             return Map.of();
         }
@@ -272,6 +274,23 @@ public class AiSearchHealthService {
         } catch (Exception e) {
             throw new RuntimeException("Failed to parse AI Search response: " + e.getMessage(), e);
         }
+    }
+
+    private byte[] readResponseOrThrow(org.springframework.http.client.ClientHttpResponse response) throws java.io.IOException {
+        byte[] bytes = response.getBody().readAllBytes();
+        HttpStatusCode status = response.getStatusCode();
+        if (status.isError()) {
+            String bodyText = bytes.length > 0 ? new String(bytes, StandardCharsets.UTF_8) : "";
+            throw new RestClientResponseException(
+                    "AI Search service returned HTTP " + status.value() + (bodyText.isBlank() ? "" : ": " + bodyText),
+                    status,
+                    response.getStatusText(),
+                    response.getHeaders(),
+                    bytes,
+                    StandardCharsets.UTF_8
+            );
+        }
+        return bytes;
     }
 
     RestClient buildHealthRestClient() {
