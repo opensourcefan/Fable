@@ -34,7 +34,8 @@ export const AuthInterceptorService: HttpInterceptorFn = (req, next: HttpHandler
 
   return next(authReq).pipe(
     catchError((error: HttpErrorResponse) => {
-      if (error.status === 401 && isApiRequest && !isPublicAuthEndpoint(req.url)) {
+      const hasCredentials = attachBearer || !!authService.getInternalRefreshToken?.();
+      if (error.status === 401 && isApiRequest && !isPublicAuthEndpoint(req.url) && hasCredentials) {
         return handle401Error(authService, authReq, next);
       }
       return throwError(() => error);

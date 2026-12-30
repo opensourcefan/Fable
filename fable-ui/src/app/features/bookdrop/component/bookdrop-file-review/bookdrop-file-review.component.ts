@@ -1,6 +1,6 @@
 import {Component, DestroyRef, inject, OnInit, QueryList, ViewChildren} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
-import {filter, startWith, take, tap} from 'rxjs/operators';
+import {filter, take, tap} from 'rxjs/operators';
 import {PageTitleService} from "../../../../shared/service/page-title.service";
 
 import {BookdropFile, BookdropFinalizePayload, BookdropFinalizeResult, BookdropService, FileExtractionResult, BulkEditRequest as BackendBulkEditRequest, BulkEditResult as BackendBulkEditResult} from '../../service/bookdrop.service';
@@ -113,13 +113,17 @@ export class BookdropFileReviewComponent implements OnInit {
     this.pageTitle.setPageTitle(this.t.translate('bookdrop.fileReview.title'));
 
     this.activatedRoute.queryParams
-      .pipe(startWith({}), tap(() => {
-        this.loading = true;
-        this.loadPage(0);
-      }))
+      .pipe(
+        tap(() => {
+          this.loading = true;
+          this.loadPage(0);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
       .subscribe();
 
     this.libraryService.libraryState$
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(state => {
         this.libraries = state.libraries ?? [];
       });

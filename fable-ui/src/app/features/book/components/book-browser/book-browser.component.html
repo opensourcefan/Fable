@@ -980,7 +980,9 @@
       [attr.aria-pressed]="stagingTriageMode === 'completed'"
       (click)="setStagingTriageMode('completed')">
       <span class="staging-triage-label">{{ t('labels.completedTab') }}</span>
-      <span class="staging-triage-badge">{{ stagingCompletedCount }}</span>
+      @if (stagingCompletedCount > 0) {
+        <span class="staging-triage-badge">{{ stagingCompletedCount }}</span>
+      }
     </button>
     <button
       type="button"

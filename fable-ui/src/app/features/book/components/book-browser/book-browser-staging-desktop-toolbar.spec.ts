@@ -62,5 +62,9 @@ describe('BookBrowserComponent Staging desktop/tablet triage toolbar', () => {
     const releaseBlock = html.slice(releaseTab, html.indexOf('</button>', releaseTab));
     expect(releaseBlock).not.toMatch(/pi-check/);
     expect(releaseBlock).toMatch(/labels\.release/);
+
+    const completedBlock = html.slice(completedTab, html.indexOf('</button>', completedTab));
+    expect(completedBlock).not.toMatch(/\[disabled\]/);
+    expect(completedBlock).toContain('@if (stagingCompletedCount > 0)');
   });
 });

@@ -118,7 +118,6 @@ export class AuditLogsComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.restoreFromQueryParams();
     this.loadUsernames();
-    this.loadLogs();
   }
 
   ngOnDestroy(): void {

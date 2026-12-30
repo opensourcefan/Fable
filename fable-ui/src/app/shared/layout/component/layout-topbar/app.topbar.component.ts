@@ -19,8 +19,8 @@ import {AuthService} from '../../../service/auth.service';
 import {UserService} from '../../../../features/settings/user-management/user.service';
 import {Popover} from 'primeng/popover';
 import {MetadataProgressService} from '../../../service/metadata-progress.service';
-import {filter, takeUntil, catchError, exhaustMap, startWith} from 'rxjs/operators';
-import {Subject, Subscription, of, interval, merge, fromEvent} from 'rxjs';
+import {filter, takeUntil} from 'rxjs/operators';
+import {Subject, Subscription} from 'rxjs';
 import {
   MetadataBatchPhase,
   MetadataBatchProgressNotification
@@ -46,6 +46,7 @@ import {MobileUxService} from '../../../../core/services/mobile-ux.service';
 import {ResizableDividerDirective} from '../../../directives/resizable-divider.directive';
 import {AiSearchDialogComponent, AiSearchDialogService} from '../../../../features/book/components/ai-search-dialog/ai-search-dialog.component';
 import {AppSettingsService} from '../../../service/app-settings.service';
+import {AiSearchStatusService} from '../../../service/ai-search-status.service';
 import {AiSearchProgressPayload, AiSearchScanProgressService} from '../../../service/ai-search-scan-progress.service';
 import {
   toggleAppFullscreen,
@@ -199,6 +200,7 @@ export class AppTopBarComponent implements OnDestroy {
   private mobileBackNavigation = inject(MobileBackNavigationService);
   public mobileUx = inject(MobileUxService);
   private appSettingsService = inject(AppSettingsService);
+  private aiSearchStatusService = inject(AiSearchStatusService);
   private aiSearchScanProgressService = inject(AiSearchScanProgressService);
   private aiSearchDialogService = inject(AiSearchDialogService);
 
@@ -459,26 +461,8 @@ export class AppTopBarComponent implements OnDestroy {
 
   private startAiStatusPolling(): void {
     if (this.pollingSub) return;
-
-    const visibilityResume$ = typeof document !== 'undefined'
-      ? fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden))
-      : of(null).pipe(filter(() => false));
-
-    this.pollingSub = merge(
-      interval(5000).pipe(startWith(0)),
-      visibilityResume$
-    ).pipe(
-      filter(() => typeof document === 'undefined' || !document.hidden),
-      exhaustMap(() =>
-        this.appSettingsService.getAiSearchServiceStatus().pipe(
-          catchError(() => of({ status: 'ERROR' }))
-        )
-      ),
-      takeUntil(this.destroy$)
-    ).subscribe((res) => {
-      if (res && res.status) {
-        this.searchStatus = res.status as 'READY' | 'STARTING' | 'ERROR';
-      }
+    this.pollingSub = this.aiSearchStatusService.status$.subscribe(status => {
+      this.searchStatus = status;
     });
   }
 

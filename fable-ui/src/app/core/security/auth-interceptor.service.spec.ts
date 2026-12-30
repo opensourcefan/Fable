@@ -95,4 +95,36 @@ describe('AuthInterceptorService refresh error handling', () => {
 
     TestBed.resetTestingModule();
   });
+
+  it('does not attempt refresh or forceLogout on 401 when user has no access or refresh token', () => {
+    const authServiceMock = {
+      getInternalAccessToken: vi.fn().mockReturnValue(null),
+      getInternalRefreshToken: vi.fn().mockReturnValue(null),
+      internalRefreshToken: vi.fn(),
+      forceLogout: vi.fn(),
+      isRefreshing: false,
+      refreshTokenSubject: new BehaviorSubject<string | null>(null),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [{provide: AuthService, useValue: authServiceMock}],
+    });
+
+    const req = new HttpRequest('GET', `${API_CONFIG.BASE_URL}/api/v1/libraries/health`);
+    let emittedError: unknown = null;
+
+    TestBed.runInInjectionContext(() => {
+      AuthInterceptorService(req, () => throwError(() => new HttpErrorResponse({status: 401}))).subscribe({
+        error: err => {
+          emittedError = err;
+        },
+      });
+    });
+
+    expect(authServiceMock.internalRefreshToken).not.toHaveBeenCalled();
+    expect(authServiceMock.forceLogout).not.toHaveBeenCalled();
+    expect(emittedError).toBeInstanceOf(HttpErrorResponse);
+
+    TestBed.resetTestingModule();
+  });
 });

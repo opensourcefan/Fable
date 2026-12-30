@@ -3,27 +3,50 @@ import {TestBed} from '@angular/core/testing';
 import {LibraryHealthService} from './library-health.service';
 import {HttpClient} from '@angular/common/http';
 import {RxStompService} from '../../../shared/websocket/rx-stomp.service';
-import {of, Subject} from 'rxjs';
+import {AuthService} from '../../../shared/service/auth.service';
+import {BehaviorSubject, of, Subject} from 'rxjs';
 import {IMessage} from '@stomp/stompjs';
 
 describe('LibraryHealthService', () => {
   let service: LibraryHealthService;
   let httpGetSpy: ReturnType<typeof vi.fn>;
   let wsSubject: Subject<IMessage>;
+  let tokenSubject: BehaviorSubject<string | null>;
 
   beforeEach(() => {
     httpGetSpy = vi.fn().mockReturnValue(of({}));
     wsSubject = new Subject<IMessage>();
+    tokenSubject = new BehaviorSubject<string | null>('test-access-token');
 
     TestBed.configureTestingModule({
       providers: [
         LibraryHealthService,
         {provide: HttpClient, useValue: {get: httpGetSpy}},
         {provide: RxStompService, useValue: {watch: vi.fn(() => wsSubject.asObservable())}},
+        {provide: AuthService, useValue: {token$: tokenSubject.asObservable()}},
       ]
     });
 
     service = TestBed.inject(LibraryHealthService);
+  });
+
+  it('should not fetch health while unauthenticated and should clear state on logout', () => {
+    tokenSubject.next(null);
+    httpGetSpy.mockReturnValue(of({2: false}));
+    service.initialize();
+
+    expect(httpGetSpy).not.toHaveBeenCalled();
+
+    const results: boolean[] = [];
+    service.isUnhealthy$(2).subscribe(v => results.push(v));
+    expect(results[results.length - 1]).toBe(false);
+
+    tokenSubject.next('logged-in-token');
+    expect(httpGetSpy).toHaveBeenCalledTimes(1);
+    expect(results[results.length - 1]).toBe(true);
+
+    tokenSubject.next(null);
+    expect(results[results.length - 1]).toBe(false);
   });
 
   it('should fetch initial health on initialize', () => {

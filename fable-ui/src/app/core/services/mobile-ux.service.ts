@@ -1,6 +1,6 @@
-import { Injectable, OnDestroy, inject } from '@angular/core';
-import { BehaviorSubject, Observable, Subscription, combineLatest } from 'rxjs';
-import { debounceTime, distinctUntilChanged, map, shareReplay } from 'rxjs/operators';
+import { Injectable, NgZone, OnDestroy, inject } from '@angular/core';
+import { BehaviorSubject, Observable, Subscription, combineLatest, defer, merge, of } from 'rxjs';
+import { debounceTime, distinctUntilChanged, map, shareReplay, skip } from 'rxjs/operators';
 import { LayoutMode, UiPreferencesService } from '../../shared/service/ui-preferences.service';
 import { detectHasTouchInput } from '../../shared/util/search-overlay-focus.util';
 
@@ -14,6 +14,7 @@ export class MobileUxService implements OnDestroy {
   private readonly RESIZE_DEBOUNCE_MS = 150;
 
   private uiPrefs = inject(UiPreferencesService);
+  private ngZone = inject(NgZone);
 
   private screenWidthSubject = new BehaviorSubject<number>(
     typeof window !== 'undefined' ? window.innerWidth : 1024
@@ -36,24 +37,52 @@ export class MobileUxService implements OnDestroy {
     shareReplay(1)
   );
 
-  /** Debounced screen width observable (150ms). */
-  public readonly screenWidth$: Observable<number> = this.screenWidthSubject.pipe(
+  private enterZone<T>(): (source: Observable<T>) => Observable<T> {
+    return (source: Observable<T>) => new Observable<T>(subscriber =>
+      source.subscribe({
+        next: value => this.ngZone.run(() => subscriber.next(value)),
+        error: err => this.ngZone.run(() => subscriber.error(err)),
+        complete: () => this.ngZone.run(() => subscriber.complete()),
+      })
+    );
+  }
+
+  /** Debounced screen width observable (re-enters NgZone only when debounced width changes). */
+  public readonly screenWidth$: Observable<number> = this.screenWidthSubject.asObservable().pipe(
     debounceTime(this.RESIZE_DEBOUNCE_MS),
+    distinctUntilChanged(),
+    this.enterZone(),
+    shareReplay(1)
+  );
+
+  /** Debounced screen height observable (re-enters NgZone only when debounced height changes). */
+  public readonly screenHeight$: Observable<number> = this.screenHeightSubject.asObservable().pipe(
+    debounceTime(this.RESIZE_DEBOUNCE_MS),
+    distinctUntilChanged(),
+    this.enterZone(),
+    shareReplay(1)
+  );
+
+  private readonly immediateScreenWidth$: Observable<number> = defer(() => merge(
+    of(this.screenWidthSubject.value),
+    this.screenWidthSubject.pipe(skip(1), debounceTime(this.RESIZE_DEBOUNCE_MS))
+  )).pipe(
     distinctUntilChanged(),
     shareReplay(1)
   );
 
-  /** Debounced screen height observable (150ms). */
-  public readonly screenHeight$: Observable<number> = this.screenHeightSubject.pipe(
-    debounceTime(this.RESIZE_DEBOUNCE_MS),
+  private readonly immediateScreenHeight$: Observable<number> = defer(() => merge(
+    of(this.screenHeightSubject.value),
+    this.screenHeightSubject.pipe(skip(1), debounceTime(this.RESIZE_DEBOUNCE_MS))
+  )).pipe(
     distinctUntilChanged(),
     shareReplay(1)
   );
 
   /** Three-tier breakpoint: mobile (≤phoneBreakpoint), mobile-tablet (phoneBreakpoint–tabletBreakpoint), desktop (>tabletBreakpoint). */
   public readonly breakpoint$: Observable<DeviceBreakpoint> = combineLatest([
-    this.screenWidth$,
-    this.screenHeight$,
+    this.immediateScreenWidth$,
+    this.immediateScreenHeight$,
     this.uiPrefs.layoutMode$,
     this.uiPrefs.phoneBreakpoint$,
     this.uiPrefs.tabletBreakpoint$
@@ -75,6 +104,7 @@ export class MobileUxService implements OnDestroy {
       }
     }),
     distinctUntilChanged(),
+    this.enterZone(),
     shareReplay(1)
   );
 
@@ -83,8 +113,8 @@ export class MobileUxService implements OnDestroy {
    * True when short edge ≤ phoneBreakpoint AND long edge ≤ 1200.
    */
   public readonly isMobileInteractionMode$: Observable<boolean> = combineLatest([
-    this.screenWidth$,
-    this.screenHeight$,
+    this.immediateScreenWidth$,
+    this.immediateScreenHeight$,
     this.uiPrefs.layoutMode$,
     this.uiPrefs.phoneBreakpoint$
   ]).pipe(
@@ -96,6 +126,7 @@ export class MobileUxService implements OnDestroy {
       return shortEdge <= phoneBreakpoint && longEdge <= this.MOBILE_LONG_EDGE_MAX_PX;
     }),
     distinctUntilChanged(),
+    this.enterZone(),
     shareReplay(1)
   );
 
@@ -149,21 +180,9 @@ export class MobileUxService implements OnDestroy {
 
   constructor() {
     this.initListeners();
+    this.applyBodyLayoutClass(this.getBreakpointForCurrentViewport());
     this.breakpointSubscription = this.breakpoint$.subscribe(bp => {
-      if (typeof document !== 'undefined') {
-        const body = document.body;
-        body.classList.remove('layout-phone', 'layout-tablet', 'layout-desktop');
-        if (bp === 'mobile') {
-          body.classList.add('layout-phone');
-        } else if (bp === 'mobile-tablet') {
-          body.classList.add('layout-tablet');
-        } else {
-          body.classList.add('layout-desktop');
-        }
-        // Re-evaluate header position class when breakpoint changes
-        this.syncHeaderPositionClass();
-        this.syncTouchDigitizerClass();
-      }
+      this.ngZone.run(() => this.applyBodyLayoutClass(bp));
     });
 
     this.headerPositionSubscription = combineLatest([
@@ -173,6 +192,24 @@ export class MobileUxService implements OnDestroy {
       this.syncHeaderPositionClass();
     });
 
+    this.syncTouchDigitizerClass();
+  }
+
+  private applyBodyLayoutClass(bp: DeviceBreakpoint): void {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const body = document.body;
+    body.classList.remove('layout-phone', 'layout-tablet', 'layout-desktop');
+    if (bp === 'mobile') {
+      body.classList.add('layout-phone');
+    } else if (bp === 'mobile-tablet') {
+      body.classList.add('layout-tablet');
+    } else {
+      body.classList.add('layout-desktop');
+    }
+    // Re-evaluate header position class when breakpoint changes
+    this.syncHeaderPositionClass();
     this.syncTouchDigitizerClass();
   }
 
@@ -246,6 +283,8 @@ export class MobileUxService implements OnDestroy {
       this.screenWidthSubject.next(window.innerWidth);
       this.screenHeightSubject.next(window.innerHeight);
     };
-    window.addEventListener('resize', this.resizeListener);
+    this.ngZone.runOutsideAngular(() => {
+      window.addEventListener('resize', this.resizeListener!, { passive: true });
+    });
   }
 }

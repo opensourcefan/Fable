@@ -12,7 +12,7 @@ import {
 import {AsyncPipe} from '@angular/common';
 import {FormsModule} from '@angular/forms';
 import {BehaviorSubject, combineLatest, Observable, Subscription} from 'rxjs';
-import {map} from 'rxjs/operators';
+import {map, shareReplay} from 'rxjs/operators';
 import {ProgressSpinner} from 'primeng/progressspinner';
 import {InputText} from 'primeng/inputtext';
 import {Select} from 'primeng/select';
@@ -245,7 +245,8 @@ export class SeriesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
         result = this.applySort(result, sortBy);
 
         return result;
-      })
+      }),
+      shareReplay(1)
     );
 
     this.gridSub = this.filteredSeries$.subscribe(series => {

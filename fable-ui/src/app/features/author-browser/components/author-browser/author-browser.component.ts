@@ -13,7 +13,7 @@ import {
 import {AsyncPipe} from '@angular/common';
 import {FormsModule} from '@angular/forms';
 import {combineLatest, Observable, BehaviorSubject, Subscription} from 'rxjs';
-import {filter, map} from 'rxjs/operators';
+import {filter, map, shareReplay} from 'rxjs/operators';
 import {ProgressSpinner} from 'primeng/progressspinner';
 import {InputText} from 'primeng/inputtext';
 import {Select} from 'primeng/select';
@@ -317,7 +317,8 @@ export class AuthorBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
         result = this.applySort(result, sortBy, sortDir);
         this.selectionService.setCurrentAuthors(result);
         return result;
-      })
+      }),
+      shareReplay(1)
     );
 
     this.subscriptions.push(

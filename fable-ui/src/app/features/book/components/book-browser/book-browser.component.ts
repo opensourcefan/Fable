@@ -19,8 +19,8 @@ import {AiSearchScanProgressService} from '../../../../shared/service/ai-search-
 import {PageTitleService} from '../../../../shared/service/page-title.service';
 import {BookService, RemoveFromLibraryMode} from '../../service/book.service';
 import {BookMetadataManageService} from '../../service/book-metadata-manage.service';
-import {catchError, debounceTime, filter, map, shareReplay, switchMap, take, takeUntil, tap} from 'rxjs/operators';
-import {BehaviorSubject, combineLatest, interval, Observable, of, Subject, Subscription} from 'rxjs';
+import {debounceTime, filter, map, shareReplay, switchMap, take, takeUntil, tap} from 'rxjs/operators';
+import {BehaviorSubject, combineLatest, Observable, of, Subject, Subscription} from 'rxjs';
 import {DynamicDialogRef} from 'primeng/dynamicdialog';
 import {Library} from '../../model/library.model';
 import {Shelf} from '../../model/shelf.model';
@@ -77,6 +77,7 @@ import {BookBrowserEntityService, EntityInfo} from './book-browser-entity.servic
 import {BookFilterOrchestrationService} from './book-filter-orchestration.service';
 import {BookBrowserScrollService} from './book-browser-scroll.service';
 import {AppSettingsService} from '../../../../shared/service/app-settings.service';
+import {AiSearchStatusService} from '../../../../shared/service/ai-search-status.service';
 import {MultiSortPopoverComponent} from './sorting/multi-sort-popover/multi-sort-popover.component';
 import {SortService} from '../../service/sort.service';
 import {injectVirtualGrid} from '../../../../shared/util/virtual-grid.util';
@@ -163,6 +164,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   protected bookCardOverlayPreferenceService = inject(BookCardOverlayPreferenceService);
   protected bookSelectionService = inject(BookSelectionService);
   protected appSettingsService = inject(AppSettingsService);
+  private aiSearchStatusService = inject(AiSearchStatusService);
   protected aiSearchDialogService = inject(AiSearchDialogService);
   private comicPanelFlowService = inject(ComicPanelFlowService, {optional: true});
   private ngZone = inject(NgZone);
@@ -732,12 +734,16 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
 
   onRouteDetached(): void {
     this.isRouteAttached = false;
+    this.stopAiStatusPolling?.();
     this.bookStateSubscription?.unsubscribe();
     this.bookStateSubscription = undefined;
   }
 
   onRouteReattached(): void {
     this.isRouteAttached = true;
+    if (this.aiSearchEnabled) {
+      this.startAiStatusPolling?.();
+    }
     this.bookFilterComponents?.forEach(component => component.refreshAfterRouteAttach());
 
     if (this.entityType === EntityType.ALL_BOOKS || this.entityType === EntityType.NOT_SHELFED || this.entityType === EntityType.STAGING) {
@@ -788,21 +794,11 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private startAiStatusPolling(): void {
-    if (this.aiSearchPollingSub) return;
-    
-    const fetchStatus = () => {
-      this.appSettingsService.getAiSearchServiceStatus().pipe(
-        catchError(() => of({ status: 'ERROR' }))
-      ).subscribe((res) => {
-        if (res && res.status) {
-          this.aiSearchStatus = res.status as 'READY' | 'STARTING' | 'ERROR';
-          this.cdr.markForCheck();
-        }
-      });
-    };
-    
-    fetchStatus();
-    this.aiSearchPollingSub = interval(5000).subscribe(() => fetchStatus());
+    if (this.aiSearchPollingSub || !this.isRouteAttached) return;
+    this.aiSearchPollingSub = this.aiSearchStatusService.status$.subscribe(status => {
+      this.aiSearchStatus = status;
+      this.cdr.markForCheck();
+    });
   }
 
   private stopAiStatusPolling(): void {

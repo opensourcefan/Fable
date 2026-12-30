@@ -67,6 +67,14 @@ describe('MobileUxService hasTouchInput', () => {
     configurePrefs();
   });
 
+  it('applies body layout class synchronously on construction without waiting for resize debounce', () => {
+    expect(
+      document.body.classList.contains('layout-phone') ||
+      document.body.classList.contains('layout-tablet') ||
+      document.body.classList.contains('layout-desktop')
+    ).toBe(true);
+  });
+
   it('exposes hasTouchInput without changing isDesktop for wide viewports', () => {
     Object.defineProperty(window, 'innerWidth', {configurable: true, value: 1400});
     Object.defineProperty(window, 'innerHeight', {configurable: true, value: 900});
