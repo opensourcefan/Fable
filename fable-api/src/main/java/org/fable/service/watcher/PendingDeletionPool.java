@@ -107,6 +107,7 @@ public class PendingDeletionPool {
     }
 
     public Optional<MatchResult> matchByHash(String hash) {
+        if (hash == null) return Optional.empty();
         Path path = hashIndex.remove(hash);
         if (path == null) return Optional.empty();
 
@@ -193,8 +194,8 @@ public class PendingDeletionPool {
             if (bookOpt.isEmpty()) continue;
             BookEntity book = bookOpt.get();
 
-            long remainingFiles = bookFileRepository.countByBookId(book.getId());
-            if (remainingFiles <= 1) {
+            long remainingBookFormats = bookFileRepository.countBookFormatsByBookId(book.getId());
+            if (remainingBookFormats <= 1 && !Boolean.TRUE.equals(book.getIsPhysical())) {
                 book.setDeleted(true);
                 book.setDeletedAt(Instant.now());
                 bookRepository.save(book);
@@ -208,7 +209,8 @@ public class PendingDeletionPool {
                         log.info("[EXPIRED] BookFile id={} removed from book id={}", fs.bookFileId(), book.getId());
                     });
                 }
-                notificationService.sendMessageToPermissions(Topic.BOOK_UPDATE, Set.of(book.getId()),
+                notificationService.sendMessageToPermissions(Topic.BOOK_UPDATE,
+                        bookMapper.toBookWithDescription(book, false),
                         Set.of(PermissionType.ADMIN, PermissionType.MANAGE_LIBRARY));
             }
         }
@@ -282,8 +284,10 @@ public class PendingDeletionPool {
                         String relPath = entry.getKey().getParent() != null
                                 ? entry.getKey().getParent().relativize(filePath).toString() : filePath.toString();
                         if (relPath.endsWith(fileSnap.fileName())) {
-                            pd.hashToBookFileId().remove(fileSnap.currentHash());
-                            hashIndex.remove(fileSnap.currentHash());
+                            if (fileSnap.currentHash() != null) {
+                                pd.hashToBookFileId().remove(fileSnap.currentHash());
+                                hashIndex.remove(fileSnap.currentHash());
+                            }
                             if (pd.hashToBookFileId().isEmpty()) {
                                 pd.timer().cancel(false);
                                 pendingByPath.remove(entry.getKey());

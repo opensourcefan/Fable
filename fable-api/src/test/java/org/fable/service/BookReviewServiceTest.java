@@ -1,7 +1,9 @@
 package org.fable.service;
 
 import org.fable.config.security.service.AuthenticationService;
+import org.fable.mapper.BookMapper;
 import org.fable.mapper.BookReviewMapper;
+import org.fable.model.dto.Book;
 import org.fable.model.dto.FableUser;
 import org.fable.model.dto.BookMetadata;
 import org.fable.model.dto.BookReview;
@@ -23,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.*;
@@ -47,11 +51,19 @@ class BookReviewServiceTest {
     private MetadataRefreshService metadataRefreshService;
     @Mock
     private AuthenticationService authenticationService;
+    @Mock
+    private BookMapper bookMapper;
+    @Mock
+    private TransactionTemplate transactionTemplate;
 
     private BookReviewService service;
 
     @BeforeEach
     void setUp() {
+        lenient().when(transactionTemplate.execute(any())).thenAnswer(inv -> {
+            TransactionCallback<?> cb = inv.getArgument(0);
+            return cb.doInTransaction(null);
+        });
         service = new BookReviewService(
             bookReviewRepository,
             mapper,
@@ -59,7 +71,9 @@ class BookReviewServiceTest {
             bookRepository,
             appSettingService,
             metadataRefreshService,
-            authenticationService
+            authenticationService,
+            bookMapper,
+            transactionTemplate
         );
     }
 

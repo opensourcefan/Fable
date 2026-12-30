@@ -49,11 +49,14 @@ export class ReaderEventService {
   private touchStartTime = 0;
   private selectionChangeTimeout: ReturnType<typeof setTimeout> | null = null;
   private lastTouchTime = 0;
+  private windowMessageHandler?: (event: MessageEvent) => void;
+  private wasLongHold = false;
 
   private eventSubject = new Subject<ViewEvent>();
   public events$ = this.eventSubject.asObservable();
 
   initialize(view: FoliateView, callbacks: ViewCallbacks): void {
+    this.destroy();
     this.view = view;
     this.viewCallbacks = callbacks;
     this.attachViewEventListeners();
@@ -66,6 +69,19 @@ export class ReaderEventService {
       document.removeEventListener('keydown', this.keydownHandler);
       this.keydownHandler = undefined;
     }
+    if (this.windowMessageHandler) {
+      window.removeEventListener('message', this.windowMessageHandler);
+      this.windowMessageHandler = undefined;
+    }
+    if (this.longHoldTimeout) {
+      clearTimeout(this.longHoldTimeout);
+      this.longHoldTimeout = null;
+    }
+    if (this.selectionChangeTimeout) {
+      clearTimeout(this.selectionChangeTimeout);
+      this.selectionChangeTimeout = null;
+    }
+    this.wasLongHold = false;
     this.view = null;
     this.viewCallbacks = null;
     this.clickedDocs = new WeakSet<Document>();
@@ -169,11 +185,15 @@ export class ReaderEventService {
   }
 
   private attachWindowMessageHandler(): void {
-    window.addEventListener('message', (event) => {
+    if (this.windowMessageHandler) {
+      window.removeEventListener('message', this.windowMessageHandler);
+    }
+    this.windowMessageHandler = (event: MessageEvent) => {
       if (event.data?.type === 'iframe-click') {
         this.handleIframeClickMessage(event.data);
       }
-    });
+    };
+    window.addEventListener('message', this.windowMessageHandler);
   }
 
   private attachIframeEventHandlers(doc: Document): void {
@@ -183,12 +203,21 @@ export class ReaderEventService {
     this.clickedDocs.add(doc);
 
     doc.addEventListener('mousedown', () => {
+      this.wasLongHold = false;
+      if (this.longHoldTimeout) {
+        clearTimeout(this.longHoldTimeout);
+      }
       this.longHoldTimeout = setTimeout(() => {
+        this.wasLongHold = true;
         this.longHoldTimeout = null;
       }, this.LONG_HOLD_THRESHOLD_MS);
     }, true);
 
     doc.addEventListener('mouseup', () => {
+      if (this.longHoldTimeout) {
+        clearTimeout(this.longHoldTimeout);
+        this.longHoldTimeout = null;
+      }
       this.handleSelectionEnd(doc);
     });
 
@@ -455,7 +484,7 @@ export class ReaderEventService {
   }
 
   private processIframeClick(data: IframeClickMessage): void {
-    if (!this.longHoldTimeout) {
+    if (this.wasLongHold) {
       return;
     }
 

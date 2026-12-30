@@ -176,6 +176,7 @@ export class BookTableComponent implements OnInit, AfterViewInit, OnDestroy, OnC
     this.scrollHeight = isMobile
       ? `calc(100dvh - ${125 + actionPanelOffset}px)`
       : `calc(100dvh - ${150 + actionPanelOffset}px)`;
+    this.cdr.markForCheck();
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -197,9 +198,9 @@ export class BookTableComponent implements OnInit, AfterViewInit, OnDestroy, OnC
         && !changes['books'].firstChange
         && currentBooks.length > previousBooks.length;
 
-      // Keep PrimeNG's initial render fix for legacy table refreshes, but skip
-      // the scroll bounce for incremental paged appends.
-      if (currentBooks.length > 0 && !changes['books'].firstChange && !this.pagedPilotActive) {
+      // Keep PrimeNG's initial render fix only on empty -> populated transitions
+      // so background WebSocket updates do not yank scroll back to row 0.
+      if (previousBooks.length === 0 && currentBooks.length > 0 && !changes['books'].firstChange && !this.pagedPilotActive) {
         this.scheduleVirtualScrollFix();
       } else if (appendedPagedBooks) {
         this.restorePagedScrollPosition();
@@ -548,7 +549,7 @@ export class BookTableComponent implements OnInit, AfterViewInit, OnDestroy, OnC
     }
 
     const lockKeys = Object.keys(metadata).filter(key => key.endsWith('Locked'));
-    const allLocked = lockKeys.every(key => metadata[key] === true);
+    const allLocked = lockKeys.length > 0 && lockKeys.every(key => metadata[key] === true);
     const lockAction = allLocked ? 'UNLOCK' : 'LOCK';
 
     this.bookMetadataManageService.toggleAllLock(new Set([metadata.bookId]), lockAction).subscribe({

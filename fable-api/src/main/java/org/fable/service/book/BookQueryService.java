@@ -92,8 +92,12 @@ public class BookQueryService {
     }
 
     public Page<Book> getAllBooksPaged(Pageable pageable) {
-        Page<BookEntity> page = bookRepository.findAllWithSummaryMetadataPage(pageable);
-        return page.map(book -> mapBookToDto(book, false, null, true));
+        Page<Long> idPage = bookRepository.findAllIdsPage(pageable);
+        List<BookEntity> orderedBooks = loadOrderedSummaryBooks(idPage.getContent());
+        List<Book> dtos = orderedBooks.stream()
+                .map(book -> mapBookToDto(book, false, null, true))
+                .toList();
+        return new PageImpl<>(dtos, pageable, idPage.getTotalElements());
     }
 
     public Page<AppBookGridSummary> findAllPaged(Specification<BookEntity> spec, Pageable pageable) {
@@ -468,12 +472,25 @@ public class BookQueryService {
     }
 
     public Page<Book> getAllBooksByLibraryIdsPaged(Collection<Long> libraryIds, Long userId, Pageable pageable) {
-        Page<BookEntity> page = bookRepository.findAllWithSummaryMetadataByLibraryIdsPage(libraryIds, pageable);
-        List<BookEntity> filtered = contentRestrictionService.applyRestrictions(page.getContent(), userId);
+        Page<Long> idPage = bookRepository.findAllIdsByLibraryIdsPage(libraryIds, pageable);
+        List<BookEntity> orderedBooks = loadOrderedSummaryBooks(idPage.getContent());
+        List<BookEntity> filtered = contentRestrictionService.applyRestrictions(orderedBooks, userId);
         List<Book> dtos = filtered.stream()
                 .map(book -> mapBookToDto(book, false, userId, true))
                 .toList();
-        return new PageImpl<>(dtos, pageable, page.getTotalElements());
+        return new PageImpl<>(dtos, pageable, idPage.getTotalElements());
+    }
+
+    private List<BookEntity> loadOrderedSummaryBooks(List<Long> orderedIds) {
+        if (orderedIds == null || orderedIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, BookEntity> byId = bookRepository.findAllWithSummaryMetadataByIds(new HashSet<>(orderedIds)).stream()
+                .collect(Collectors.toMap(BookEntity::getId, b -> b, (a, b) -> a));
+        return orderedIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     @Transactional(readOnly = true)

@@ -16,7 +16,7 @@ import org.fable.service.library.LibraryService;
 import org.fable.util.FileUtils;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -30,7 +30,7 @@ import java.util.concurrent.*;
 
 @Slf4j
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class LibraryFileEventProcessor {
 
     private static final long DEBOUNCE_MS = 500L;
@@ -51,11 +51,13 @@ public class LibraryFileEventProcessor {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
     private final ConcurrentMap<Path, ScheduledFuture<?>> pendingDeletes = new ConcurrentHashMap<>();
     private final ConcurrentMap<Path, ScheduledFuture<?>> pendingFolderCreates = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Path, ScheduledFuture<?>> pendingStabilityChecks = new ConcurrentHashMap<>();
     private final Set<Path> filesFromPendingFolder = ConcurrentHashMap.newKeySet();
+    private volatile Thread consumerThread;
 
     @PostConstruct
     public void init() {
-        Thread.ofVirtual().start(() -> {
+        consumerThread = Thread.ofVirtual().name("library-file-event-processor").start(() -> {
             log.info("LibraryFileEventProcessor virtual thread started.");
             while (!Thread.currentThread().isInterrupted()) {
                 try {
@@ -519,12 +521,18 @@ public class LibraryFileEventProcessor {
     }
 
     private void scheduleWithStabilityCheck(Path path, Runnable onStable) {
-        scheduler.schedule(() -> checkStability(path, onStable, System.currentTimeMillis()), 0, TimeUnit.MILLISECONDS);
+        ScheduledFuture<?> future = scheduler.schedule(
+                () -> checkStability(path, onStable, System.currentTimeMillis()), 0, TimeUnit.MILLISECONDS);
+        ScheduledFuture<?> previous = pendingStabilityChecks.put(path, future);
+        if (previous != null) {
+            previous.cancel(false);
+        }
     }
 
     private void checkStability(Path path, Runnable onStable, long startTime) {
         try {
             if (!Files.exists(path)) {
+                pendingStabilityChecks.remove(path);
                 onStable.run();
                 return;
             }
@@ -532,6 +540,7 @@ public class LibraryFileEventProcessor {
             long elapsed = System.currentTimeMillis() - startTime;
             if (elapsed >= STABILITY_MAX_WAIT_MS) {
                 log.warn("[STABILITY] Max wait exceeded for '{}', processing anyway", path);
+                pendingStabilityChecks.remove(path);
                 onStable.run();
                 return;
             }
@@ -541,13 +550,16 @@ public class LibraryFileEventProcessor {
 
             if (msSinceMod < STABILITY_CHECK_INTERVAL_MS) {
                 log.debug("[STABILITY] File '{}' modified {}ms ago, rechecking in {}ms", path, msSinceMod, STABILITY_CHECK_INTERVAL_MS);
-                scheduler.schedule(() -> checkStability(path, onStable, startTime),
+                ScheduledFuture<?> next = scheduler.schedule(() -> checkStability(path, onStable, startTime),
                         STABILITY_CHECK_INTERVAL_MS, TimeUnit.MILLISECONDS);
+                pendingStabilityChecks.put(path, next);
             } else {
+                pendingStabilityChecks.remove(path);
                 onStable.run();
             }
         } catch (IOException e) {
             log.debug("[STABILITY] Error checking mtime for '{}': {}", path, e.getMessage());
+            pendingStabilityChecks.remove(path);
             onStable.run();
         }
     }
@@ -555,6 +567,10 @@ public class LibraryFileEventProcessor {
     @PreDestroy
     public void shutdown() {
         scheduler.shutdownNow();
+        Thread thread = consumerThread;
+        if (thread != null) {
+            thread.interrupt();
+        }
         log.info("Shutting down LibraryFileEventProcessor...");
     }
 
@@ -565,8 +581,10 @@ public class LibraryFileEventProcessor {
                 .anyMatch(p -> paths.stream().anyMatch(p::startsWith));
         boolean inFolderCreates = pendingFolderCreates.keySet().stream()
                 .anyMatch(p -> paths.stream().anyMatch(p::startsWith));
+        boolean inStabilityChecks = pendingStabilityChecks.keySet().stream()
+                .anyMatch(p -> paths.stream().anyMatch(p::startsWith));
         boolean inPool = pendingDeletionPool.hasPendingForPaths(paths);
-        return inQueue || inDeletes || inFolderCreates || inPool;
+        return inQueue || inDeletes || inFolderCreates || inStabilityChecks || inPool;
     }
 
     public record FileEvent(WatchEvent.Kind<?> eventKind, long libraryId, Path fullPath, boolean isDirectory) {

@@ -43,4 +43,17 @@ describe('BookSelectionService', () => {
 
     expect([...service.selectedBooks].sort((a, b) => a - b)).toEqual([10, 20, 30, 40]);
   });
+
+  it('selectAll expands collapsed seriesBooks in addition to standalone books', () => {
+    const service = createService();
+    const books = [
+      {id: 1} as never,
+      {id: 2, seriesBooks: [{id: 2}, {id: 3}, {id: 4}]} as never,
+    ];
+    service.setCurrentBooks(books);
+
+    service.selectAll();
+
+    expect([...service.selectedBooks].sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
+  });
 });

@@ -1,5 +1,5 @@
 import {Component, inject, OnDestroy, OnInit, ViewChild} from '@angular/core';
-import {Subject, takeUntil} from 'rxjs';
+import {filter, Subject, takeUntil} from 'rxjs';
 
 import {MetadataRefreshType} from '../../model/request/metadata-refresh-type.enum';
 import {MetadataRefreshOptions, MetadataReplaceMode} from '../../model/request/metadata-refresh-options.model';
@@ -47,9 +47,9 @@ export class MultiBookMetadataFetchComponent implements OnInit, OnDestroy {
     this.booksToShow = this.bookService.getBooksByIdsFromState(this.bookIds);
 
     this.appSettingsService.appSettings$
-      .pipe(takeUntil(this.destroy$))
+      .pipe(filter(Boolean), takeUntil(this.destroy$))
       .subscribe(settings => {
-        this.currentMetadataOptions = settings!.defaultMetadataRefreshOptions;
+        this.currentMetadataOptions = settings.defaultMetadataRefreshOptions;
       });
   }
 

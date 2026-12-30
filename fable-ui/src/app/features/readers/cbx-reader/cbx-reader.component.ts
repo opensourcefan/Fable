@@ -1,4 +1,4 @@
-import {Component, DoCheck, ElementRef, HostListener, inject, NgZone, OnDestroy, OnInit, ViewChild} from '@angular/core';
+import {ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, inject, NgZone, OnDestroy, OnInit, ViewChild} from '@angular/core';
 import {ActivatedRoute, Router} from '@angular/router';
 import {CommonModule} from '@angular/common';
 import {forkJoin, Subject, Subscription} from 'rxjs';
@@ -306,6 +306,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   private mobileBackNavigation = inject(MobileBackNavigationService);
   private mobileUx = inject(MobileUxService);
   private ngZone = inject(NgZone);
+  private cdr = inject(ChangeDetectorRef, {optional: true});
   private readerBrowserZoomLocked = false;
 
   screenWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
@@ -1167,7 +1168,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
         const newPage = this.infiniteScrollPages[i];
         if (newPage !== this.currentPage) {
           this.currentPage = newPage;
-          this.progressSaveSubject$.next();
+          this.scheduleProgressSave();
           this.updateSessionProgress();
           this.updateFooterPage();
         }
@@ -2402,26 +2403,43 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
     this.joystickLastTickMs = 0;
 
-    const tick = (timestampMs: number) => {
-      this.joystickAnimationFrame = null;
+    this.ngZone.runOutsideAngular(() => {
+      const tick = (timestampMs: number) => {
+        this.joystickAnimationFrame = null;
 
-      if (!this.joystickActive) {
-        return;
-      }
+        if (!this.joystickActive) {
+          return;
+        }
 
-      if (this.joystickLastTickMs === 0) {
+        if (this.joystickLastTickMs === 0) {
+          this.joystickLastTickMs = timestampMs;
+        }
+
+        const rawDeltaMs = timestampMs - this.joystickLastTickMs;
         this.joystickLastTickMs = timestampMs;
-      }
+        const deltaSeconds = Math.min(rawDeltaMs / 1000, 0.1);
 
-      const rawDeltaMs = timestampMs - this.joystickLastTickMs;
-      this.joystickLastTickMs = timestampMs;
-      const deltaSeconds = Math.min(rawDeltaMs / 1000, 0.1);
+        const prevPanelPanX = this.panelPanX;
+        const prevPanelPanY = this.panelPanY;
+        const prevManualPanX = this.manualPagePanX;
+        const prevManualPanY = this.manualPagePanY;
 
-      this.applyJoystickMotionStep(deltaSeconds);
+        this.applyJoystickMotionStep(deltaSeconds);
+
+        if (
+          this.panelPanX !== prevPanelPanX ||
+          this.panelPanY !== prevPanelPanY ||
+          this.manualPagePanX !== prevManualPanX ||
+          this.manualPagePanY !== prevManualPanY
+        ) {
+          this.cdr?.detectChanges();
+        }
+
+        this.joystickAnimationFrame = requestAnimationFrame(tick);
+      };
+
       this.joystickAnimationFrame = requestAnimationFrame(tick);
-    };
-
-    this.joystickAnimationFrame = requestAnimationFrame(tick);
+    });
   }
 
   private stopJoystickAnimationLoop(): void {

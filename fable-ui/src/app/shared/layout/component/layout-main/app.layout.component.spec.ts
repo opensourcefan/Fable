@@ -11,13 +11,13 @@ describe('AppLayoutComponent route reattach', () => {
   let fixture: ComponentFixture<AppLayoutComponent>;
   let component: AppLayoutComponent;
   let routerEvents: Subject<unknown>;
-  let tabletNavGestures: {start: ReturnType<typeof vi.fn>; ngOnDestroy: ReturnType<typeof vi.fn>};
+  let tabletNavGestures: {start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>};
 
   beforeEach(async () => {
     routerEvents = new Subject<unknown>();
     tabletNavGestures = {
       start: vi.fn(),
-      ngOnDestroy: vi.fn()
+      stop: vi.fn()
     };
 
     await TestBed.configureTestingModule({
@@ -106,11 +106,21 @@ describe('AppLayoutComponent route reattach', () => {
     await Promise.resolve();
   });
 
-  it('starts tablet navigation gestures on init and tears them down on destroy', () => {
+  it('starts tablet navigation gestures on init and stops them on destroy', () => {
     component.ngOnInit();
     expect(tabletNavGestures.start).toHaveBeenCalledTimes(1);
 
     component.ngOnDestroy();
-    expect(tabletNavGestures.ngOnDestroy).toHaveBeenCalledTimes(1);
+    expect(tabletNavGestures.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('unsubscribes from router events on destroy', async () => {
+    const {NavigationEnd} = await import('@angular/router');
+    const hideMenuSpy = vi.spyOn(component, 'hideMenu');
+
+    component.ngOnDestroy();
+    routerEvents.next(new NavigationEnd(1, '/a', '/b'));
+
+    expect(hideMenuSpy).not.toHaveBeenCalled();
   });
 });

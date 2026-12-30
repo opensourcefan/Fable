@@ -2,7 +2,7 @@ import {Component, inject, OnDestroy, OnInit} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {FormsModule} from '@angular/forms';
 import {Observable, of, Subject} from 'rxjs';
-import {debounceTime, switchMap, takeUntil} from 'rxjs/operators';
+import {catchError, debounceTime, finalize, switchMap, takeUntil} from 'rxjs/operators';
 import {InputTextModule} from 'primeng/inputtext';
 import {Select} from 'primeng/select';
 import {Button} from 'primeng/button';
@@ -155,6 +155,11 @@ export class NotebookComponent implements OnInit, OnDestroy {
         this.loading = true;
         return this.notebookService.getNotebookEntries(
           this.page, this.pageSize, types, this.selectedBookId, this.searchQuery, this.sortDirection
+        ).pipe(
+          catchError(() => {
+            this.toastError(this.t.translate('common.error'), this.t.translate('notebook.loadError'));
+            return of(EMPTY_PAGE);
+          })
         );
       }),
       takeUntil(this.destroy$)
@@ -175,7 +180,9 @@ export class NotebookComponent implements OnInit, OnDestroy {
 
     this.bookFilterSubject.pipe(
       debounceTime(300),
-      switchMap(filter => this.notebookService.getBooksWithAnnotations(filter || undefined)),
+      switchMap(filter => this.notebookService.getBooksWithAnnotations(filter || undefined).pipe(
+        catchError(() => of([]))
+      )),
       takeUntil(this.destroy$)
     ).subscribe(books => {
       this.updateBookOptions(books.map(b => ({label: b.bookTitle, value: b.bookId})));
@@ -315,9 +322,16 @@ export class NotebookComponent implements OnInit, OnDestroy {
     this.exporting = true;
     this.notebookService.getExportEntries(
       types, this.selectedBookId, this.searchQuery, this.sortDirection
-    ).pipe(takeUntil(this.destroy$)).subscribe(entries => {
-      this.generateMarkdownDownload(entries);
-      this.exporting = false;
+    ).pipe(
+      finalize(() => { this.exporting = false; }),
+      takeUntil(this.destroy$)
+    ).subscribe({
+      next: entries => {
+        this.generateMarkdownDownload(entries);
+      },
+      error: () => {
+        this.toastError(this.t.translate('common.error'), this.t.translate('notebook.exportError'));
+      }
     });
   }
 
@@ -417,8 +431,8 @@ export class NotebookComponent implements OnInit, OnDestroy {
           next: () => {
             this.messageService.add({
               severity: 'success',
-              summary: this.t.translate('common.success') || 'Success',
-              detail: this.t.translate('notebook.deleteSuccess') || 'Entry deleted successfully'
+              summary: this.t.translate('common.success'),
+              detail: this.t.translate('notebook.deleteSuccess')
             });
             this.loadTrigger$.next();
             this.sidebarBadgeRefresh.requestRefresh();
@@ -426,7 +440,7 @@ export class NotebookComponent implements OnInit, OnDestroy {
           error: (err) => {
             this.loading = false;
             console.error('Failed to delete notebook entry:', err);
-            this.toastError(this.t.translate('common.error') || 'Error', this.t.translate('notebook.deleteError') || 'Failed to delete entry', 3000);
+            this.toastError(this.t.translate('common.error'), this.t.translate('notebook.deleteError'), 3000);
           }
         });
       }
@@ -482,15 +496,15 @@ export class NotebookComponent implements OnInit, OnDestroy {
         this.editingEntry = null;
         this.messageService.add({
           severity: 'success',
-          summary: this.t.translate('common.success') || 'Success',
-          detail: this.t.translate('notebook.updateSuccess') || 'Entry updated successfully'
+          summary: this.t.translate('common.success'),
+          detail: this.t.translate('notebook.updateSuccess')
         });
         this.loadTrigger$.next();
       },
       error: (err) => {
         this.saving = false;
         console.error('Failed to update entry:', err);
-        this.toastError(this.t.translate('common.error') || 'Error', this.t.translate('notebook.updateError') || 'Failed to update entry', 3000);
+        this.toastError(this.t.translate('common.error'), this.t.translate('notebook.updateError'), 3000);
       }
     });
   }

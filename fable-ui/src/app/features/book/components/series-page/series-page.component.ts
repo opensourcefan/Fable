@@ -668,9 +668,14 @@ export class SeriesPageComponent implements OnDestroy, AfterViewChecked {
         this.writeProgressService.show(this.t.translate('book.browser.loading.deleting', {count}));
 
         this.bookService.deleteBooks(this.selectedBooks, true)
-          .subscribe(() => {
-            this.writeProgressService.complete(`Deleted ${count} book${count === 1 ? '' : 's'}`);
-            this.deselectAllBooks();
+          .subscribe({
+            next: () => {
+              this.writeProgressService.complete(`Deleted ${count} book${count === 1 ? '' : 's'}`);
+              this.deselectAllBooks();
+            },
+            error: () => {
+              this.writeProgressService.fail(`Failed to delete ${count} book${count === 1 ? '' : 's'}`);
+            }
           });
       },
       reject: () => {
@@ -718,12 +723,17 @@ export class SeriesPageComponent implements OnDestroy, AfterViewChecked {
     this.writeProgressService.show(this.t.translate('book.browser.loading.deleting', {count}));
 
     this.bookService.deleteBooks(this.selectedBooks, false, mode)
-      .subscribe(() => {
-        const detail = mode === 'REMOVE_FOREVER'
-          ? `Removed ${count} book${count === 1 ? '' : 's'} from library permanently`
-          : `Removed ${count} book${count === 1 ? '' : 's'} from library until next scan`;
-        this.writeProgressService.complete(detail);
-        this.deselectAllBooks();
+      .subscribe({
+        next: () => {
+          const detail = mode === 'REMOVE_FOREVER'
+            ? `Removed ${count} book${count === 1 ? '' : 's'} from library permanently`
+            : `Removed ${count} book${count === 1 ? '' : 's'} from library until next scan`;
+          this.writeProgressService.complete(detail);
+          this.deselectAllBooks();
+        },
+        error: () => {
+          this.writeProgressService.fail(`Failed to remove ${count} book${count === 1 ? '' : 's'} from library`);
+        }
       });
   }
 
@@ -731,7 +741,7 @@ export class SeriesPageComponent implements OnDestroy, AfterViewChecked {
     this.dialogRef = this.dialogHelperService.openShelfAssignerDialog(null, this.selectedBooks);
     if (this.dialogRef) {
       this.dialogRef.onClose.subscribe(result => {
-        if (result.assigned) {
+        if (result?.assigned) {
           this.deselectAllBooks();
         }
       });
@@ -742,7 +752,7 @@ export class SeriesPageComponent implements OnDestroy, AfterViewChecked {
     this.dialogRef = this.dialogHelperService.openBookTypeAssignerDialog(null, this.selectedBooks);
     if (this.dialogRef) {
       this.dialogRef.onClose.subscribe(result => {
-        if (result.assigned) {
+        if (result?.assigned) {
           this.deselectAllBooks();
         }
       });

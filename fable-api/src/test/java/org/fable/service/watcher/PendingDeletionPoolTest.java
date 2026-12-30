@@ -153,7 +153,7 @@ class PendingDeletionPoolTest {
         pool.addFileDeletion(Path.of("/library/subfolder/test.epub"), 1L, bookFile, book, timer);
 
         when(bookRepository.findById(10L)).thenReturn(Optional.of(book));
-        when(bookFileRepository.countByBookId(10L)).thenReturn(1L);
+        when(bookFileRepository.countBookFormatsByBookId(10L)).thenReturn(1L);
 
         pool.expireFileDeletion(Path.of("/library/subfolder/test.epub"));
 
@@ -168,12 +168,13 @@ class PendingDeletionPoolTest {
         pool.addFileDeletion(Path.of("/library/subfolder/test.epub"), 1L, bookFile, book, timer);
 
         when(bookRepository.findById(10L)).thenReturn(Optional.of(book));
-        when(bookFileRepository.countByBookId(10L)).thenReturn(3L);
+        when(bookFileRepository.countBookFormatsByBookId(10L)).thenReturn(3L);
         when(bookFileRepository.findById(100L)).thenReturn(Optional.of(bookFile));
 
         pool.expireFileDeletion(Path.of("/library/subfolder/test.epub"));
 
         verify(bookFileRepository).delete(bookFile);
+        verify(bookMapper).toBookWithDescription(book, false);
         assertThat(book.getDeleted()).isFalse();
     }
 

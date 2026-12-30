@@ -28,6 +28,8 @@ export class AppLayoutComponent implements OnInit, OnDestroy {
 
   overlayMenuOpenSubscription: Subscription;
 
+  private routerEventsSubscription: Subscription;
+
   menuOutsideClickListener: (() => void) | null = null;
 
   profileMenuOutsideClickListener: (() => void) | null = null;
@@ -56,7 +58,7 @@ export class AppLayoutComponent implements OnInit, OnDestroy {
       }
     });
 
-    this.router.events.pipe(filter(event => event instanceof NavigationEnd))
+    this.routerEventsSubscription = this.router.events.pipe(filter(event => event instanceof NavigationEnd))
       .subscribe(() => {
         this.hideMenu();
         this.hideProfileMenu();
@@ -160,10 +162,14 @@ export class AppLayoutComponent implements OnInit, OnDestroy {
       this.overlayMenuOpenSubscription.unsubscribe();
     }
 
+    if (this.routerEventsSubscription) {
+      this.routerEventsSubscription.unsubscribe();
+    }
+
     if (this.menuOutsideClickListener) {
       this.menuOutsideClickListener();
     }
 
-    this.tabletNavGestures.ngOnDestroy();
+    this.tabletNavGestures.stop();
   }
 }

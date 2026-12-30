@@ -18,8 +18,8 @@ public class TaskSchedulerConfig {
 
     @EventListener(ApplicationReadyEvent.class)
     public void initializeScheduledTasks() {
-        log.info("Application ready, initializing scheduled tasks");
-        taskService.initializeScheduledTasks();
+        log.info("Application ready, recovering orphaned tasks and initializing scheduled tasks");
         taskService.recoverOrphanedTasks();
+        taskService.initializeScheduledTasks();
     }
 }

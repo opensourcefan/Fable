@@ -39,19 +39,27 @@ public class LibraryScanTask implements Task {
         log.info("{}: Task started", getTaskType());
 
         try {
+            java.util.List<String> failedLibraries = new java.util.ArrayList<>();
             for (Library library : libraryService.getAllLibraries()) {
                 try {
                     libraryService.scanLibraryForNewFiles(library.getId());
                     log.info("{}: Scanned library '{}' for new files", getTaskType(), library.getName());
                 } catch (Exception e) {
+                    failedLibraries.add(library.getName() + " (" + e.getMessage() + ")");
                     log.error("{}: Failed to scan library '{}' for new files: {}", getTaskType(), library.getName(), e.getMessage(), e);
                 }
             }
 
-            builder.status(TaskStatus.COMPLETED);
+            if (!failedLibraries.isEmpty()) {
+                builder.status(TaskStatus.FAILED)
+                        .errorMessage("Failed to scan " + failedLibraries.size() + " library(s): " + String.join("; ", failedLibraries));
+            } else {
+                builder.status(TaskStatus.COMPLETED);
+            }
         } catch (Exception e) {
             log.error("{}: Error scanning libraries", getTaskType(), e);
-            builder.status(TaskStatus.FAILED);
+            builder.status(TaskStatus.FAILED)
+                    .errorMessage(e.getMessage());
         }
 
         long endTime = System.currentTimeMillis();

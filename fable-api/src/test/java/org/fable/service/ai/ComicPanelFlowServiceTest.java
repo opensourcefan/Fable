@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -251,10 +252,12 @@ class ComicPanelFlowServiceTest {
         CountDownLatch scanStarted = new CountDownLatch(1);
         CountDownLatch releaseScan = new CountDownLatch(1);
         CountDownLatch savesDone = new CountDownLatch(2);
+        AtomicBoolean ranOnVirtualThread = new AtomicBoolean(false);
         when(bookRepository.findByIdWithBookFiles(anyLong())).thenAnswer(inv -> Optional.of(
                 BookEntity.builder().id(inv.getArgument(0)).metadata(BookMetadataEntity.builder().title("Comic").build()).build()
         ));
         when(aiPanelDetectionService.detectPanelFlow(anyLong(), eq("CBX"), any())).thenAnswer(inv -> {
+            ranOnVirtualThread.set(Thread.currentThread().isVirtual());
             scanStarted.countDown();
             releaseScan.await(5, TimeUnit.SECONDS);
             return "{\"pages\":[]}";
@@ -273,6 +276,7 @@ class ComicPanelFlowServiceTest {
             assertThat(rescanResponse.isStarted()).isTrue();
             assertThat(rescanResponse.getMissingBooks()).isEqualTo(2);
             assertThat(scanStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(ranOnVirtualThread.get()).isTrue();
 
             AiBulkScanResponse concurrentResponse = service.startScanBooksPanelFlow(List.of(1L), true);
             assertThat(concurrentResponse.isStarted()).isFalse();

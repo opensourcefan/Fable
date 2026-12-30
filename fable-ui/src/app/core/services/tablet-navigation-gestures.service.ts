@@ -1,4 +1,4 @@
-import {Injectable, OnDestroy, inject} from '@angular/core';
+import {Injectable, NgZone, OnDestroy, inject} from '@angular/core';
 import {NavigationEnd, Router} from '@angular/router';
 import {Subscription, combineLatest} from 'rxjs';
 import {filter, startWith} from 'rxjs/operators';
@@ -35,8 +35,10 @@ export class TabletNavigationGesturesService implements OnDestroy {
   private readonly mobileBack = inject(MobileBackNavigationService);
   private readonly dialogLauncher = inject(DialogLauncherService);
   private readonly router = inject(Router);
+  private readonly ngZone = inject(NgZone);
 
   private enabled = false;
+  private started = false;
   private onReaderRoute = false;
   private sub = new Subscription();
 
@@ -171,14 +173,26 @@ export class TabletNavigationGesturesService implements OnDestroy {
     this.threeFingerOriginById.clear();
 
     if (this.enabled && wasThreeFinger && duration <= this.THREE_FINGER_MAX_DURATION_MS) {
-      this.openKioskSheet();
+      this.ngZone.run(() => this.openKioskSheet());
     }
+  };
+
+  private readonly onTouchCancel = (): void => {
+    this.threeFingerActive = false;
+    this.threeFingerOriginById.clear();
   };
 
   start(): void {
     if (typeof window === 'undefined' || typeof document === 'undefined') {
       return;
     }
+
+    if (this.started) {
+      this.stop();
+    }
+
+    this.started = true;
+    this.sub = new Subscription();
 
     this.sub.add(
       combineLatest([
@@ -198,20 +212,27 @@ export class TabletNavigationGesturesService implements OnDestroy {
       })
     );
 
-    document.addEventListener('contextmenu', this.onContextMenu, true);
-    document.addEventListener('pointerdown', this.onPointerDown, {passive: true});
-    document.addEventListener('pointerup', this.onPointerUp, {passive: true});
-    document.addEventListener('pointercancel', this.onPointerCancel, {passive: true});
-    document.addEventListener('touchstart', this.onTouchStart, {passive: true});
-    document.addEventListener('touchmove', this.onTouchMove, {passive: true});
-    document.addEventListener('touchend', this.onTouchEnd, {passive: true});
-    document.addEventListener('touchcancel', this.onTouchEnd, {passive: true});
+    this.ngZone.runOutsideAngular(() => {
+      document.addEventListener('contextmenu', this.onContextMenu, true);
+      document.addEventListener('pointerdown', this.onPointerDown, {passive: true});
+      document.addEventListener('pointerup', this.onPointerUp, {passive: true});
+      document.addEventListener('pointercancel', this.onPointerCancel, {passive: true});
+      document.addEventListener('touchstart', this.onTouchStart, {passive: true});
+      document.addEventListener('touchmove', this.onTouchMove, {passive: true});
+      document.addEventListener('touchend', this.onTouchEnd, {passive: true});
+      document.addEventListener('touchcancel', this.onTouchCancel, {passive: true});
+    });
 
     this.syncEnabled();
   }
 
-  ngOnDestroy(): void {
+  stop(): void {
     this.sub.unsubscribe();
+    this.started = false;
+    this.enabled = false;
+    this.clearEdgeGesture();
+    this.threeFingerActive = false;
+    this.threeFingerOriginById.clear();
     if (typeof document !== 'undefined') {
       document.removeEventListener('contextmenu', this.onContextMenu, true);
       document.removeEventListener('pointerdown', this.onPointerDown);
@@ -220,9 +241,13 @@ export class TabletNavigationGesturesService implements OnDestroy {
       document.removeEventListener('touchstart', this.onTouchStart);
       document.removeEventListener('touchmove', this.onTouchMove);
       document.removeEventListener('touchend', this.onTouchEnd);
-      document.removeEventListener('touchcancel', this.onTouchEnd);
+      document.removeEventListener('touchcancel', this.onTouchCancel);
       document.body.classList.remove(this.BODY_CLASS);
     }
+  }
+
+  ngOnDestroy(): void {
+    this.stop();
   }
 
   /** Test / diagnostics: whether gestures are currently active. */

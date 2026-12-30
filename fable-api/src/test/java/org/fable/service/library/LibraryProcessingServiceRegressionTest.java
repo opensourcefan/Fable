@@ -105,7 +105,7 @@ class LibraryProcessingServiceRegressionTest {
         libraryEntity.setBookEntities(List.of(filelessBook));
 
         when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(libraryEntity));
-        when(libraryFileHelper.getAllLibraryFiles(libraryEntity)).thenReturn(List.of(
+        when(libraryFileHelper.getAllLibraryFilesForMode(libraryEntity)).thenReturn(List.of(
             LibraryFile.builder()
                 .libraryPathEntity(pathEntity)
                 .fileName("other.epub")
@@ -152,7 +152,7 @@ class LibraryProcessingServiceRegressionTest {
         accidentalShell.setBookFiles(Collections.emptyList());
 
         when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(libraryEntity));
-        when(libraryFileHelper.getAllLibraryFiles(libraryEntity)).thenReturn(List.of());
+        when(libraryFileHelper.getAllLibraryFilesForMode(libraryEntity)).thenReturn(List.of());
         when(libraryFileHelper.filterByAllowedFormats(anyList(), any())).thenAnswer(inv -> inv.getArgument(0));
         when(bookAdditionalFileRepository.findByLibraryId(libraryId)).thenReturn(Collections.emptyList());
         when(bookRepository.findFilelessBooksByLibraryId(libraryId)).thenReturn(List.of(accidentalShell));

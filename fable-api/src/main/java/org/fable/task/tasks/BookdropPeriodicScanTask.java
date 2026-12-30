@@ -42,7 +42,8 @@ public class BookdropPeriodicScanTask implements Task {
             builder.status(TaskStatus.COMPLETED);
         } catch (Exception e) {
             log.error("{}: Error scanning bookdrop ingest folder", getTaskType(), e);
-            builder.status(TaskStatus.FAILED);
+            builder.status(TaskStatus.FAILED)
+                    .errorMessage(e.getMessage());
         }
 
         long endTime = System.currentTimeMillis();

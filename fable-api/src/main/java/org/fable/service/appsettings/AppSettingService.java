@@ -38,6 +38,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
@@ -54,6 +55,9 @@ public class AppSettingService {
     private final JdbcTemplate jdbcTemplate;
     private final AiSearchAuthHeaders aiSearchAuthHeaders;
     private static final Logger logger = LoggerFactory.getLogger(AppSettingService.class);
+
+    private static final Executor WEBHOOK_EXECUTOR =
+            task -> Thread.ofVirtual().name("settings-webhook").start(task);
 
     private volatile AppSettings appSettings;
     private final ReentrantLock lock = new ReentrantLock();
@@ -256,7 +260,7 @@ public class AppSettingService {
                         }
                     }
                 }
-            });
+            }, WEBHOOK_EXECUTOR);
         } catch (Exception e) {
             logger.error("Error setting up webhook to {}", url, e);
         }

@@ -4,6 +4,7 @@ import org.fable.exception.APIException;
 import org.fable.model.dto.FableUser;
 import org.fable.model.dto.request.TaskCreateRequest;
 import org.fable.model.dto.response.TaskCreateResponse;
+import org.fable.model.enums.MetadataFetchTaskStatus;
 import org.fable.model.enums.TaskType;
 import org.fable.repository.MetadataFetchJobRepository;
 import org.fable.task.TaskStatus;
@@ -66,24 +67,27 @@ class TempFetchedMetadataCleanupTaskTest {
     }
 
     @Test
-    void execute_shouldDeleteAllRecords_whenNotTriggeredByCron() {
+    void execute_shouldDeleteNonRunningRecords_whenNotTriggeredByCron() {
         request.setTriggeredByCron(false);
-        when(metadataFetchJobRepository.deleteAllRecords()).thenReturn(10);
+        when(metadataFetchJobRepository.deleteAllByStatusNot(MetadataFetchTaskStatus.IN_PROGRESS)).thenReturn(10);
 
         TaskCreateResponse response = tempFetchedMetadataCleanupTask.execute(request);
 
         assertEquals(TaskStatus.COMPLETED, response.getStatus());
-        verify(metadataFetchJobRepository).deleteAllRecords();
+        verify(metadataFetchJobRepository).deleteAllByStatusNot(MetadataFetchTaskStatus.IN_PROGRESS);
         verify(metadataFetchJobRepository, never()).deleteAllByCompletedAtBefore(any());
+        verify(metadataFetchJobRepository, never()).deleteAllRecords();
     }
 
     @Test
     void execute_shouldReturnFailed_whenRepositoryThrowsException() {
         request.setTriggeredByCron(false);
-        when(metadataFetchJobRepository.deleteAllRecords()).thenThrow(new RuntimeException("DB Error"));
+        when(metadataFetchJobRepository.deleteAllByStatusNot(MetadataFetchTaskStatus.IN_PROGRESS))
+                .thenThrow(new RuntimeException("DB Error"));
 
         TaskCreateResponse response = tempFetchedMetadataCleanupTask.execute(request);
 
         assertEquals(TaskStatus.FAILED, response.getStatus());
+        assertEquals("DB Error", response.getErrorMessage());
     }
 }

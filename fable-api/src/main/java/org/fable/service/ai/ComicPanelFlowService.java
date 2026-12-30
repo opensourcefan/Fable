@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
@@ -49,6 +50,9 @@ public class ComicPanelFlowService {
     private final NotificationService notificationService;
     private final LibraryVisibilityService libraryVisibilityService;
     private final ObjectMapper objectMapper;
+
+    private static final Executor PANEL_SCAN_EXECUTOR =
+            task -> Thread.ofVirtual().name("ai-panel-scan").start(task);
 
     private volatile boolean stopRequested = false;
     private final AtomicBoolean batchScanRunning = new AtomicBoolean(false);
@@ -260,7 +264,7 @@ public class ComicPanelFlowService {
         }
 
         stopRequested = false;
-        CompletableFuture.runAsync(() -> runMissingScan(username, userId, missingBookIds, scannedBookIds.size()));
+        CompletableFuture.runAsync(() -> runMissingScan(username, userId, missingBookIds, scannedBookIds.size()), PANEL_SCAN_EXECUTOR);
 
         return AiBulkScanResponse.builder()
                 .started(true)
@@ -352,7 +356,7 @@ public class ComicPanelFlowService {
         }
 
         stopRequested = false;
-        CompletableFuture.runAsync(() -> runMissingScan(username, userId, targetBookIds, skippedAlreadyScanned));
+        CompletableFuture.runAsync(() -> runMissingScan(username, userId, targetBookIds, skippedAlreadyScanned), PANEL_SCAN_EXECUTOR);
 
         return AiBulkScanResponse.builder()
                 .started(true)

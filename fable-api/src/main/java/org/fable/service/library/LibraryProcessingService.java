@@ -144,11 +144,11 @@ public class LibraryProcessingService {
         validateLibraryPathsAccessible(libraryEntity.getLibraryPaths());
         importPhysicalBookSidecarsSafely(libraryEntity, libraryEntity.getLibraryPaths());
 
-        List<LibraryFile> allLibraryFiles = libraryFileHelper.getAllLibraryFiles(libraryEntity);
+        List<LibraryFile> allLibraryFiles = libraryFileHelper.getAllLibraryFilesForMode(libraryEntity);
         List<LibraryFile> filteredFiles = libraryFileHelper.filterByAllowedFormats(
                 allLibraryFiles, libraryEntity.getAllowedFormats());
 
-        int existingBookCount = libraryEntity.getBookEntities().size();
+        long existingBookCount = bookRepository.countByLibraryId(libraryEntity.getId());
         if (existingBookCount > 0 && allLibraryFiles.isEmpty()) {
             String paths = libraryEntity.getLibraryPaths().stream()
                     .map(LibraryPathEntity::getPath)

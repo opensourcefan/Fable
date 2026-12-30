@@ -54,18 +54,26 @@ public class LibraryFileHelper {
         return allFiles;
     }
 
+    public List<LibraryFile> getAllLibraryFilesForMode(LibraryEntity libraryEntity) throws IOException {
+        return getAllLibraryFilesForMode(libraryEntity, libraryEntity.getLibraryPaths());
+    }
+
+    public List<LibraryFile> getAllLibraryFilesForMode(LibraryEntity libraryEntity, List<LibraryPathEntity> pathEntities) throws IOException {
+        LibraryOrganizationMode mode = libraryEntity.getOrganizationMode() != null
+                ? libraryEntity.getOrganizationMode() : LibraryOrganizationMode.AUTO_DETECT;
+
+        return switch (mode) {
+            case BOOK_PER_FILE, BOOK_PER_FOLDER -> getAllLibraryFilesFlat(libraryEntity, pathEntities);
+            case AUTO_DETECT -> getAllLibraryFiles(libraryEntity, pathEntities);
+        };
+    }
+
     public List<LibraryFile> getLibraryFiles(LibraryEntity libraryEntity) throws IOException {
         return getLibraryFiles(libraryEntity, libraryEntity.getLibraryPaths());
     }
 
     public List<LibraryFile> getLibraryFiles(LibraryEntity libraryEntity, List<LibraryPathEntity> pathEntities) throws IOException {
-        LibraryOrganizationMode mode = libraryEntity.getOrganizationMode() != null
-                ? libraryEntity.getOrganizationMode() : LibraryOrganizationMode.AUTO_DETECT;
-
-        List<LibraryFile> allFiles = switch (mode) {
-            case BOOK_PER_FILE, BOOK_PER_FOLDER -> getAllLibraryFilesFlat(libraryEntity, pathEntities);
-            case AUTO_DETECT -> getAllLibraryFiles(libraryEntity, pathEntities);
-        };
+        List<LibraryFile> allFiles = getAllLibraryFilesForMode(libraryEntity, pathEntities);
         return filterByAllowedFormats(allFiles, libraryEntity.getAllowedFormats());
     }
 

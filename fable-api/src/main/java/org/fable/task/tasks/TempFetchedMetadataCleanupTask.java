@@ -4,6 +4,7 @@ import org.fable.exception.ApiError;
 import org.fable.model.dto.FableUser;
 import org.fable.model.dto.request.TaskCreateRequest;
 import org.fable.model.dto.response.TaskCreateResponse;
+import org.fable.model.enums.MetadataFetchTaskStatus;
 import org.fable.model.enums.TaskType;
 import org.fable.model.enums.UserPermission;
 import org.fable.repository.MetadataFetchJobRepository;
@@ -48,15 +49,16 @@ public class TempFetchedMetadataCleanupTask implements Task {
                 deleted = metadataFetchJobRepository.deleteAllByCompletedAtBefore(cutoff);
                 log.info("{}: Removed {} metadata fetch jobs older than {}", getTaskType(), deleted, cutoff);
             } else {
-                deleted = metadataFetchJobRepository.deleteAllRecords();
-                log.info("{}: Removed all {} metadata fetch jobs (on-demand execution)", getTaskType(), deleted);
+                deleted = metadataFetchJobRepository.deleteAllByStatusNot(MetadataFetchTaskStatus.IN_PROGRESS);
+                log.info("{}: Removed {} non-running metadata fetch jobs (on-demand execution)", getTaskType(), deleted);
             }
 
             builder.status(TaskStatus.COMPLETED)
                     .itemsAffected(deleted);
         } catch (Exception e) {
             log.error("{}: Error cleaning up temp metadata", getTaskType(), e);
-            builder.status(TaskStatus.FAILED);
+            builder.status(TaskStatus.FAILED)
+                    .errorMessage(e.getMessage());
         }
 
         long endTime = System.currentTimeMillis();

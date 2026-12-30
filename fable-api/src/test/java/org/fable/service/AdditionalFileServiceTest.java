@@ -5,6 +5,7 @@ import org.fable.model.dto.BookFile;
 import org.fable.model.dto.settings.AppSettings;
 import org.fable.model.entity.BookEntity;
 import org.fable.model.entity.BookFileEntity;
+import org.fable.model.entity.LibraryEntity;
 import org.fable.model.entity.LibraryPathEntity;
 import org.fable.repository.BookAdditionalFileRepository;
 import org.fable.repository.BookRepository;
@@ -69,12 +70,18 @@ class AdditionalFileServiceTest {
         Path testFile = tempDir.resolve("test-file.pdf");
         Files.createFile(testFile);
 
+        LibraryEntity libraryEntity = new LibraryEntity();
+        libraryEntity.setId(1L);
+        libraryEntity.setWatch(true);
+
         LibraryPathEntity libraryPathEntity = new LibraryPathEntity();
         libraryPathEntity.setId(1L);
         libraryPathEntity.setPath(tempDir.toString());
+        libraryPathEntity.setLibrary(libraryEntity);
 
         bookEntity = new BookEntity();
         bookEntity.setId(100L);
+        bookEntity.setLibrary(libraryEntity);
         bookEntity.setLibraryPath(libraryPathEntity);
 
         fileEntity = new BookFileEntity();
@@ -89,6 +96,7 @@ class AdditionalFileServiceTest {
         additionalFile = mock(BookFile.class);
 
         lenient().when(appSettingService.getAppSettings()).thenReturn(AppSettings.builder().allowFileDeletion(true).build());
+        lenient().when(monitoringRegistrationService.isLibraryMonitored(1L)).thenReturn(true);
     }
 
     @Test
@@ -187,6 +195,7 @@ class AdditionalFileServiceTest {
 
             verify(additionalFileRepository).findById(fileId);
             verify(monitoringRegistrationService).unregisterSpecificPath(parentPath);
+            verify(monitoringRegistrationService).registerSpecificPath(parentPath, 1L);
             filesMock.verify(() -> Files.deleteIfExists(fileEntity.getFullFilePath()));
             verify(additionalFileRepository).delete(fileEntity);
             verify(bookRepository).delete(bookEntity);
@@ -207,6 +216,7 @@ class AdditionalFileServiceTest {
 
             verify(additionalFileRepository).findById(fileId);
             verify(monitoringRegistrationService).unregisterSpecificPath(parentPath);
+            verify(monitoringRegistrationService).registerSpecificPath(parentPath, 1L);
             filesMock.verify(() -> Files.deleteIfExists(fileEntity.getFullFilePath()));
             verify(additionalFileRepository).delete(fileEntity);
             verify(bookRepository).delete(bookEntity);

@@ -112,10 +112,16 @@ export class ReaderViewManagerService {
     await this.view.open(book);
   }
 
+  private coverObjectUrl: string | null = null;
+
   destroy(): void {
     this.eventService.destroy();
     this.view?.remove();
     this.view = null;
+    if (this.coverObjectUrl) {
+      URL.revokeObjectURL(this.coverObjectUrl);
+      this.coverObjectUrl = null;
+    }
   }
 
   goTo(target?: string | number | null): Observable<void> {
@@ -254,7 +260,15 @@ export class ReaderViewManagerService {
 
   getCoverUrl(): Observable<string | null> {
     return this.getCover().pipe(
-      map(blob => blob ? URL.createObjectURL(blob) : null)
+      map(blob => {
+        if (this.coverObjectUrl) {
+          URL.revokeObjectURL(this.coverObjectUrl);
+          this.coverObjectUrl = null;
+        }
+        if (!blob) return null;
+        this.coverObjectUrl = URL.createObjectURL(blob);
+        return this.coverObjectUrl;
+      })
     );
   }
 

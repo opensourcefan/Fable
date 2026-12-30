@@ -76,7 +76,9 @@ class LibraryScanTaskTest {
 
         TaskCreateResponse response = libraryScanTask.execute(request);
 
-        assertEquals(TaskStatus.COMPLETED, response.getStatus());
+        assertEquals(TaskStatus.FAILED, response.getStatus());
+        assertNotNull(response.getErrorMessage());
+        assertTrue(response.getErrorMessage().contains("Lib1"));
         verify(libraryService).scanLibraryForNewFiles(1L);
         verify(libraryService).scanLibraryForNewFiles(2L);
     }

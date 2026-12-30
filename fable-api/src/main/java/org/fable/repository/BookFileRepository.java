@@ -26,6 +26,9 @@ public interface BookFileRepository extends JpaRepository<BookFileEntity, Long> 
     @Query("SELECT COUNT(bf) FROM BookFileEntity bf WHERE bf.book.id = :bookId")
     long countByBookId(@Param("bookId") Long bookId);
 
+    @Query("SELECT COUNT(bf) FROM BookFileEntity bf WHERE bf.book.id = :bookId AND bf.isBookFormat = true")
+    long countBookFormatsByBookId(@Param("bookId") Long bookId);
+
     @Query("SELECT DISTINCT bf.fileSubPath FROM BookFileEntity bf WHERE bf.book.libraryPath.id = :libraryPathId")
     List<String> findDistinctFileSubPathsByLibraryPathId(@Param("libraryPathId") Long libraryPathId);
 }

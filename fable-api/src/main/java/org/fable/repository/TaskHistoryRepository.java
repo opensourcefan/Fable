@@ -24,4 +24,6 @@ public interface TaskHistoryRepository extends JpaRepository<TaskHistoryEntity, 
     Page<TaskHistoryEntity> findByTypeOrderByCreatedAtDesc(TaskType type, Pageable pageable);
 
     List<TaskHistoryEntity> findByStatus(TaskStatus status);
+
+    List<TaskHistoryEntity> findByStatusIn(java.util.Collection<TaskStatus> statuses);
 }

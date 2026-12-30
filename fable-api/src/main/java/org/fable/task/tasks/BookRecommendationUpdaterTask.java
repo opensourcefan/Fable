@@ -14,6 +14,7 @@ import org.fable.model.websocket.Topic;
 import org.fable.service.NotificationService;
 import org.fable.service.book.BookQueryService;
 import org.fable.service.recommender.BookVectorService;
+import org.fable.task.TaskCancellationManager;
 import org.fable.task.TaskStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +34,7 @@ public class BookRecommendationUpdaterTask implements Task {
     private final BookQueryService bookQueryService;
     private final BookVectorService vectorService;
     private final NotificationService notificationService;
+    private final TaskCancellationManager cancellationManager;
 
     private static final int RECOMMENDATION_LIMIT = 25;
     private static final long MIN_NOTIFICATION_INTERVAL_MS = 250;
@@ -61,6 +63,7 @@ public class BookRecommendationUpdaterTask implements Task {
 
         long totalBooksLong = bookQueryService.countAllNonDeleted();
         int totalBooks = (int) totalBooksLong;
+        int safeTotalBooks = Math.max(1, totalBooks);
 
         lastNotificationTime = sendTaskProgressNotification(taskId, 5, String.format("Found %d books, generating embeddings in batches...", totalBooks), TaskStatus.IN_PROGRESS, lastNotificationTime, false);
 
@@ -71,6 +74,10 @@ public class BookRecommendationUpdaterTask implements Task {
         int embeddingProgress = 0;
         int batchPage = 0;
         while (true) {
+            if (taskId != null && cancellationManager.isTaskCancelled(taskId)) {
+                log.info("{}: Cancelled during embedding generation", getTaskType());
+                return builder.status(TaskStatus.CANCELLED).build();
+            }
             List<BookEntity> batch = bookQueryService.getAllFullBookEntitiesBatch(
                     PageRequest.of(batchPage, BATCH_SIZE));
             if (batch.isEmpty()) break;
@@ -98,7 +105,7 @@ public class BookRecommendationUpdaterTask implements Task {
             }
             bookQueryService.compareAndSaveEmbeddings(batchEmbeddingJson);
 
-            int progress = 5 + (int) (embeddingProgress * 30L / totalBooks);
+            int progress = Math.min(35, 5 + (int) (embeddingProgress * 30L / safeTotalBooks));
             lastNotificationTime = sendTaskProgressNotification(taskId, progress,
                     String.format("Generated embeddings: %d/%d books", embeddingProgress, totalBooks),
                     TaskStatus.IN_PROGRESS, lastNotificationTime, false);
@@ -112,9 +119,14 @@ public class BookRecommendationUpdaterTask implements Task {
         // Compute similarities using only in-memory vectors (no entities needed)
         Set<Long> allBookIds = embeddings.keySet();
         Map<Long, Set<BookRecommendationLite>> allRecommendations = new HashMap<>();
+        int safeSimilarityTotal = Math.max(1, allBookIds.size());
 
         int processedBooks = 0;
         for (Long targetId : allBookIds) {
+            if (taskId != null && cancellationManager.isTaskCancelled(taskId)) {
+                log.info("{}: Cancelled during similarity computation", getTaskType());
+                return builder.status(TaskStatus.CANCELLED).build();
+            }
             try {
                 double[] targetVector = embeddings.get(targetId);
                 if (targetVector == null) continue;
@@ -153,10 +165,10 @@ public class BookRecommendationUpdaterTask implements Task {
             }
 
             processedBooks++;
-            if (processedBooks % 10 == 0 || processedBooks == totalBooks) {
-                int progress = 35 + (int) (processedBooks * 50L / totalBooks);
+            if (processedBooks % 10 == 0 || processedBooks == allBookIds.size()) {
+                int progress = Math.min(85, 35 + (int) (processedBooks * 50L / safeSimilarityTotal));
                 lastNotificationTime = sendTaskProgressNotification(taskId, progress,
-                        String.format("Computing similarities: %d/%d books", processedBooks, totalBooks),
+                        String.format("Computing similarities: %d/%d books", processedBooks, allBookIds.size()),
                         TaskStatus.IN_PROGRESS, lastNotificationTime, false);
             }
         }

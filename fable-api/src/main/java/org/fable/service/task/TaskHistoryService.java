@@ -8,6 +8,7 @@ import org.fable.model.enums.TaskType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -27,7 +28,7 @@ public class TaskHistoryService {
     private final TaskHistoryRepository taskHistoryRepository;
     private final AuditService auditService;
 
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void createTask(String taskId, TaskType type, Long userId, Map<String, Object> options) {
         TaskHistoryEntity task = TaskHistoryEntity.builder()
                 .id(taskId)
@@ -89,6 +90,8 @@ public class TaskHistoryService {
             if (status == TaskStatus.COMPLETED || status == TaskStatus.FAILED) {
                 task.setCompletedAt(LocalDateTime.now());
                 task.setProgressPercentage(100);
+            } else if (status == TaskStatus.CANCELLED) {
+                task.setCompletedAt(LocalDateTime.now());
             }
 
             taskHistoryRepository.save(task);
@@ -109,7 +112,7 @@ public class TaskHistoryService {
 
     @Transactional(readOnly = true)
     public List<TaskHistoryEntity> getOrphanedInProgressTasks() {
-        return taskHistoryRepository.findByStatus(TaskStatus.IN_PROGRESS);
+        return taskHistoryRepository.findByStatusIn(List.of(TaskStatus.ACCEPTED, TaskStatus.IN_PROGRESS));
     }
 
     @Transactional(readOnly = true)

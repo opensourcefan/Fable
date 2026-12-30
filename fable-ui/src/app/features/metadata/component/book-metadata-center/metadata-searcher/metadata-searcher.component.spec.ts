@@ -19,6 +19,7 @@ import {UserService} from '../../../../settings/user-management/user.service';
 import {AppSettingsService} from '../../../../../shared/service/app-settings.service';
 import {BookMetadataHostService} from '../../../../../shared/service/book-metadata-host.service';
 import {UrlHelperService} from '../../../../../shared/service/url-helper.service';
+import {MessageService} from 'primeng/api';
 import {Image} from 'primeng/image';
 
 import {MetadataSearcherComponent} from './metadata-searcher.component';
@@ -92,9 +93,15 @@ describe('MetadataSearcherComponent control rail integration', () => {
       ],
       providers: [
         {
+          provide: MessageService,
+          useValue: {
+            add: vi.fn(),
+          },
+        },
+        {
           provide: ActivatedRoute,
           useValue: {
-            paramMap: of(convertToParamMap({id: '1'})),
+            paramMap: of(convertToParamMap({bookId: '1'})),
           },
         },
         {

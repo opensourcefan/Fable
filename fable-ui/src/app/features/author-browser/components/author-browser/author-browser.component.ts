@@ -252,7 +252,14 @@ export class AuthorBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
 
     // Ensure fresh authors are fetched on component init
     this.subscriptions.push(
-      this.authorService.getAllAuthors().subscribe()
+      this.authorService.getAllAuthors().subscribe({
+        error: () => {
+          this.authorsLoaded = true;
+          this.updateLoading();
+          this.toastError(this.t.translate('common.error'), 'Failed to load authors.');
+          this.cdr.markForCheck();
+        }
+      })
     );
 
     this.subscriptions.push(
@@ -690,19 +697,16 @@ export class AuthorBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
       this.router.events.pipe(
         filter(event => event instanceof NavigationStart)
       ).subscribe(() => {
-        this.dismissBodyMenus();
+        const el = this.scrollContainer?.nativeElement;
+        if (!el || !el.isConnected) return;
         this.saveScrollPosition();
       })
     );
   }
 
-  private dismissBodyMenus(): void {
-    document.querySelectorAll('.p-tieredmenu-overlay').forEach(el => el.remove());
-  }
-
   private saveScrollPosition(): void {
     const el = this.scrollContainer?.nativeElement;
-    if (!el) return;
+    if (!el || !el.isConnected) return;
     const key = this.getScrollPositionKey();
     this.scrollService.savePosition(key, el.scrollTop ?? 0);
   }

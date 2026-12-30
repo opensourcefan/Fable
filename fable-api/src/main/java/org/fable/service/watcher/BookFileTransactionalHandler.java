@@ -179,6 +179,44 @@ public class BookFileTransactionalHandler {
         LibraryPathEntity libraryPathEntity = bookFilePersistenceService.getLibraryPathEntityForFile(libraryEntity, libraryPath);
         String fileSubPath = FileUtils.getRelativeSubPath(libraryPathEntity.getPath(), folderPath);
 
+        Optional<BookFileEntity> existingAtPath = bookFilePersistenceService
+                .findBookFileByLibraryPathSubPathAndFileName(libraryPathEntity.getId(), fileSubPath, folderName);
+        if (existingAtPath.isPresent()) {
+            BookFileEntity existing = existingAtPath.get();
+            BookEntity existingBook = existing.getBook();
+            boolean wasDeleted = Boolean.TRUE.equals(existingBook.getDeleted());
+            boolean removedFromLibrary = Boolean.TRUE.equals(existingBook.getRemovedFromLibrary());
+            String folderHash = FileFingerprint.generateFolderHash(folderPath);
+            if (wasDeleted) {
+                if (removedFromLibrary) {
+                    pendingDeletionPool.cancelByPath(folderPath);
+                    if (!folderHash.equals(existing.getCurrentHash())) {
+                        existing.setCurrentHash(folderHash);
+                        bookFilePersistenceService.save(existingBook);
+                    }
+                    log.info("[CREATE] Folder audiobook '{}' belongs to removed-from-library book id={}, keeping it hidden", folderName, existingBook.getId());
+                    return;
+                }
+                pendingDeletionPool.matchByHash(existing.getCurrentHash());
+                existingBook.setDeleted(false);
+                existingBook.setDeletedAt(null);
+                existingBook.setRemovedFromLibrary(false);
+                existing.setCurrentHash(folderHash);
+                bookFilePersistenceService.save(existingBook);
+                log.info("[CREATE] Folder audiobook '{}' restored deleted book id={}", folderName, existingBook.getId());
+                return;
+            }
+            pendingDeletionPool.cancelByPath(folderPath);
+            if (folderHash.equals(existing.getCurrentHash())) {
+                log.debug("[CREATE] Folder audiobook '{}' unchanged (same hash), skipping", folderName);
+                return;
+            }
+            existing.setCurrentHash(folderHash);
+            bookFilePersistenceService.save(existingBook);
+            log.info("[CREATE] Folder audiobook '{}' content changed, updated hash", folderName);
+            return;
+        }
+
         String folderHash = FileFingerprint.generateFolderHash(folderPath);
         Optional<PendingDeletionPool.MatchResult> poolMatch = pendingDeletionPool.matchByHash(folderHash);
         if (poolMatch.isPresent()) {

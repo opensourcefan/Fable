@@ -158,34 +158,40 @@ public class LibraryWatchService {
     }
 
     public synchronized boolean registerPath(Path path, long libraryId) {
-        if (!Files.exists(path)) {
-            log.warn("Cannot register path that does not exist: {}", path);
+        Path normalizedPath = path.toAbsolutePath().normalize();
+        if (!Files.exists(normalizedPath)) {
+            log.warn("Cannot register path that does not exist: {}", normalizedPath);
             return false;
         }
-        if (!Files.isDirectory(path)) {
-            log.warn("Cannot register path that is not a directory: {}", path);
+        if (!Files.isDirectory(normalizedPath)) {
+            log.warn("Cannot register path that is not a directory: {}", normalizedPath);
             return false;
         }
         try {
-            if (!watches.containsKey(path)) {
-                WatchKey key = path.register(watchService,
+            if (!watches.containsKey(normalizedPath)) {
+                WatchKey key = normalizedPath.register(watchService,
                         StandardWatchEventKinds.ENTRY_CREATE,
                         StandardWatchEventKinds.ENTRY_DELETE);
-                watches.put(path, new WatchEntry(key, libraryId));
+                watches.put(normalizedPath, new WatchEntry(key, libraryId));
                 return true;
             }
         } catch (IOException e) {
-            log.error("Error registering path: {}", path, e);
+            log.error("Error registering path: {}", normalizedPath, e);
         }
         return false;
     }
 
     public synchronized void unregisterPath(Path path) {
-        WatchEntry entry = watches.remove(path);
+        Path normalizedPath = path.toAbsolutePath().normalize();
+        WatchEntry entry = watches.remove(normalizedPath);
         if (entry != null) {
             entry.key().cancel();
-            log.debug("Unregistered path: {}", path);
+            log.debug("Unregistered path: {}", normalizedPath);
         }
+    }
+
+    public void unregisterPathTree(Path root) {
+        unregisterRecursive(root.toAbsolutePath().normalize());
     }
 
     private void registerRecursive(Path root, long libraryId) {
@@ -198,8 +204,9 @@ public class LibraryWatchService {
     }
 
     private void unregisterRecursive(Path root) {
+        Path normalizedRoot = root.toAbsolutePath().normalize();
         Set<Path> toRemove = watches.keySet().stream()
-                .filter(p -> p.startsWith(root))
+                .filter(p -> p.startsWith(normalizedRoot))
                 .collect(Collectors.toSet());
 
         for (Path path : toRemove) {
@@ -208,19 +215,21 @@ public class LibraryWatchService {
     }
 
     public void registerLibraryPaths(long libraryId, Path libraryRoot) {
-        if (!Files.exists(libraryRoot) || !Files.isDirectory(libraryRoot)) {
+        Path normalizedRoot = libraryRoot.toAbsolutePath().normalize();
+        if (!Files.exists(normalizedRoot) || !Files.isDirectory(normalizedRoot)) {
             return;
         }
         try {
-            log.debug("Registering library paths for libraryId {} at {}", libraryId, libraryRoot);
-            registerPath(libraryRoot, libraryId);
-            try (var stream = Files.walk(libraryRoot)) {
+            log.debug("Registering library paths for libraryId {} at {}", libraryId, normalizedRoot);
+            registerPath(normalizedRoot, libraryId);
+            try (var stream = Files.walk(normalizedRoot)) {
                 stream.filter(Files::isDirectory)
-                        .filter(path -> !path.equals(libraryRoot))
+                        .filter(path -> !path.toAbsolutePath().normalize().equals(normalizedRoot))
                         .forEach(path -> registerPath(path, libraryId));
             }
+            libraryWatchStatus.put(libraryId, true);
         } catch (Exception e) {
-            log.error("Failed to register library paths for libraryId {} at {}", libraryId, libraryRoot, e);
+            log.error("Failed to register library paths for libraryId {} at {}", libraryId, normalizedRoot, e);
         }
     }
 

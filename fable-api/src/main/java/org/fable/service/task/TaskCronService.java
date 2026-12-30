@@ -64,6 +64,9 @@ public class TaskCronService {
         if (request.getNotificationsEnabled() != null) {
             config.setNotificationsEnabled(request.getNotificationsEnabled());
         }
+        if (config.getCronExpression() == null || config.getCronExpression().trim().isEmpty()) {
+            throw new APIException("Cron expression is required", HttpStatus.BAD_REQUEST);
+        }
         config = repository.save(config);
         log.info("Updated cron configuration for task type: {}", taskType);
         return mapToResponse(config);

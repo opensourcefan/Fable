@@ -151,16 +151,24 @@ public interface BookMapper {
 
     default String extractExtension(BookFileEntity entity) {
         if (entity == null) return null;
-        String fileName;
         if (entity.isFolderBased()) {
-            var firstFile = entity.getFirstAudioFile();
-            fileName = firstFile != null ? firstFile.getFileName().toString() : null;
-        } else {
-            fileName = entity.getFileName();
+            String codec = entity.getCodec();
+            if (codec != null && !codec.isBlank()) {
+                String lower = codec.trim().toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("mp3") || lower.contains("mpeg")) return "mp3";
+                if (lower.contains("aac") || lower.contains("m4b")) return "m4b";
+                if (lower.contains("m4a")) return "m4a";
+                if (lower.contains("opus")) return "opus";
+                if (lower.contains("flac")) return "flac";
+                if (lower.contains("ogg") || lower.contains("vorbis")) return "ogg";
+                return lower;
+            }
+            return null;
         }
+        String fileName = entity.getFileName();
         if (fileName == null) return null;
         int lastDot = fileName.lastIndexOf('.');
-        return lastDot > 0 ? fileName.substring(lastDot + 1).toLowerCase() : null;
+        return lastDot > 0 ? fileName.substring(lastDot + 1).toLowerCase(java.util.Locale.ROOT) : null;
     }
 
     @AfterMapping

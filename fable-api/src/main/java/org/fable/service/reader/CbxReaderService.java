@@ -303,15 +303,23 @@ public class CbxReaderService {
         throw new IOException("Unable to find entry in ZIP archive: " + entryName);
     }
     
-    private boolean tryStreamEntry(Path cbxPath, String entryName, OutputStream outputStream, Charset charset, boolean useFastPath, boolean useUnicode) {
+    private boolean tryStreamEntry(Path cbxPath, String entryName, OutputStream outputStream, Charset charset, boolean useFastPath, boolean useUnicode) throws IOException {
         try {
             if (streamEntryFromZipWithEncoding(cbxPath, entryName, outputStream, charset, useFastPath, useUnicode)) {
                 return true;
             }
+        } catch (StreamWriteIOException e) {
+            throw (IOException) e.getCause();
         } catch (Exception e) {
-             log.trace("Stream strategy failed ({}, Fast={}, Unicode={}): {}", charset, useFastPath, useUnicode, e.getMessage());
+            log.trace("Stream strategy failed ({}, Fast={}, Unicode={}): {}", charset, useFastPath, useUnicode, e.getMessage());
         }
         return false;
+    }
+
+    private static final class StreamWriteIOException extends RuntimeException {
+        StreamWriteIOException(IOException cause) {
+            super(cause);
+        }
     }
     
 
@@ -340,7 +348,15 @@ public class CbxReaderService {
             ZipArchiveEntry entry = zipFile.getEntry(entryName);
             if (entry != null) {
                 try (InputStream in = zipFile.getInputStream(entry)) {
-                    IOUtils.copy(in, outputStream);
+                    byte[] buffer = new byte[8192];
+                    int bytesRead;
+                    while ((bytesRead = in.read(buffer)) != -1) {
+                        try {
+                            outputStream.write(buffer, 0, bytesRead);
+                        } catch (IOException writeEx) {
+                            throw new StreamWriteIOException(writeEx);
+                        }
+                    }
                 }
                 return true;
             }
@@ -487,10 +503,7 @@ public class CbxReaderService {
                 String part1 = m1.group();
                 String part2 = m2.group();
                 if (DIGIT_PATTERN.matcher(part1).matches() && DIGIT_PATTERN.matcher(part2).matches()) {
-                    int cmp = Integer.compare(
-                            Integer.parseInt(part1),
-                            Integer.parseInt(part2)
-                    );
+                    int cmp = compareNumericStrings(part1, part2);
                     if (cmp != 0) return cmp;
                 } else {
                     int cmp = part1.compareToIgnoreCase(part2);
@@ -499,5 +512,26 @@ public class CbxReaderService {
             }
             return s1.compareToIgnoreCase(s2);
         });
+    }
+
+    private int compareNumericStrings(String n1, String n2) {
+        int i1 = 0;
+        while (i1 < n1.length() - 1 && n1.charAt(i1) == '0') i1++;
+        int i2 = 0;
+        while (i2 < n2.length() - 1 && n2.charAt(i2) == '0') i2++;
+
+        int len1 = n1.length() - i1;
+        int len2 = n2.length() - i2;
+        if (len1 != len2) {
+            return Integer.compare(len1, len2);
+        }
+        for (int k = 0; k < len1; k++) {
+            char c1 = n1.charAt(i1 + k);
+            char c2 = n2.charAt(i2 + k);
+            if (c1 != c2) {
+                return Character.compare(c1, c2);
+            }
+        }
+        return 0;
     }
 }

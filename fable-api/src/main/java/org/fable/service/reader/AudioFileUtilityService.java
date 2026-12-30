@@ -103,7 +103,7 @@ public class AudioFileUtilityService {
                 while (i2 < s2.length() && Character.isDigit(s2.charAt(i2))) {
                     num2.append(s2.charAt(i2++));
                 }
-                int cmp = Long.compare(Long.parseLong(num1.toString()), Long.parseLong(num2.toString()));
+                int cmp = compareNumericStrings(num1.toString(), num2.toString());
                 if (cmp != 0) return cmp;
             } else {
                 int cmp = Character.compare(Character.toLowerCase(c1), Character.toLowerCase(c2));
@@ -113,5 +113,25 @@ public class AudioFileUtilityService {
             }
         }
         return s1.length() - s2.length();
+    }
+
+    private int compareNumericStrings(String n1, String n2) {
+        int i1 = 0;
+        while (i1 < n1.length() - 1 && n1.charAt(i1) == '0') i1++;
+        int i2 = 0;
+        while (i2 < n2.length() - 1 && n2.charAt(i2) == '0') i2++;
+        int len1 = n1.length() - i1;
+        int len2 = n2.length() - i2;
+        if (len1 != len2) {
+            return Integer.compare(len1, len2);
+        }
+        for (int k = 0; k < len1; k++) {
+            char c1 = n1.charAt(i1 + k);
+            char c2 = n2.charAt(i2 + k);
+            if (c1 != c2) {
+                return Character.compare(c1, c2);
+            }
+        }
+        return 0;
     }
 }

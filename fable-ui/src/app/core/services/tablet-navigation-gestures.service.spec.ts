@@ -206,4 +206,47 @@ describe('TabletNavigationGesturesService', () => {
 
     expect(openDialog).toHaveBeenCalledTimes(1);
   });
+
+  it('does not open the kiosk sheet when a three-finger touch is cancelled by the OS', () => {
+    configure({pref: true, layoutMode: 'tablet', breakpoint: 'mobile-tablet', hasTouch: true});
+
+    const touches = [
+      {identifier: 1, clientX: 100, clientY: 100},
+      {identifier: 2, clientX: 140, clientY: 110},
+      {identifier: 3, clientX: 120, clientY: 150}
+    ];
+
+    document.dispatchEvent(new TouchEvent('touchstart', {
+      touches: touches as unknown as Touch[],
+      changedTouches: touches as unknown as Touch[],
+      bubbles: true
+    }));
+    document.dispatchEvent(new TouchEvent('touchcancel', {
+      touches: [] as unknown as Touch[],
+      changedTouches: touches as unknown as Touch[],
+      bubbles: true
+    }));
+
+    expect(openDialog).not.toHaveBeenCalled();
+  });
+
+  it('remains reactive to layout and preference changes after stop() and restart (reader round-trip)', () => {
+    configure({pref: true, layoutMode: 'tablet', breakpoint: 'mobile-tablet', hasTouch: true});
+    expect(service.isEnabled).toBe(true);
+
+    service.stop();
+    expect(service.isEnabled).toBe(false);
+    expect(document.body.classList.contains('tablet-nav-gestures')).toBe(false);
+
+    service.start();
+    expect(service.isEnabled).toBe(true);
+    expect(document.body.classList.contains('tablet-nav-gestures')).toBe(true);
+
+    layoutMode$.next('phone');
+    expect(service.isEnabled).toBe(false);
+    expect(document.body.classList.contains('tablet-nav-gestures')).toBe(false);
+
+    layoutMode$.next('tablet');
+    expect(service.isEnabled).toBe(true);
+  });
 });

@@ -83,7 +83,15 @@ export class BookSelectionService {
   selectAll(): void {
     if (!this.currentBooks || this.currentBooks.length === 0) return;
 
-    this.selectedBooksSubject.next(new Set(this.currentBooks.map(b => b.id)));
+    const allIds = new Set<number>();
+    for (const book of this.currentBooks) {
+      if (book.seriesBooks && book.seriesBooks.length > 0) {
+        book.seriesBooks.forEach(b => allIds.add(b.id));
+      } else {
+        allIds.add(book.id);
+      }
+    }
+    this.selectedBooksSubject.next(allIds);
   }
 
   deselectAll(): void {

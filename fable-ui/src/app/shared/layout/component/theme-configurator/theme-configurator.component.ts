@@ -23,9 +23,6 @@ interface Palette {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './theme-configurator.component.html',
-  host: {
-    class: 'config-panel hidden'
-  },
   imports: [
     CommonModule,
     FormsModule,

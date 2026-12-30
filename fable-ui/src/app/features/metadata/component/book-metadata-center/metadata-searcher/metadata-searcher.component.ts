@@ -21,6 +21,8 @@ import {BookNavigationService} from '../../../../book/service/book-navigation.se
 import {BookMetadataHostService} from '../../../../../shared/service/book-metadata-host.service';
 import {UserService} from '../../../../settings/user-management/user.service';
 import {UrlHelperService} from '../../../../../shared/service/url-helper.service';
+import {MessageService} from 'primeng/api';
+import {FailureNotificationService} from '../../../../../shared/service/failure-notification.service';
 import {Image} from 'primeng/image';
 
 @Component({
@@ -43,6 +45,8 @@ import {Image} from 'primeng/image';
 })
 export class MetadataSearcherComponent implements OnInit, OnDestroy, OnChanges {
   private static readonly COMICVINE_URL_SLUG_PATTERN = /comicvine\.gamespot\.com\/([^/?#]+)\/\d{4}-\d+/i;
+  private readonly messageService = inject(MessageService);
+  private readonly failureNotifications = inject(FailureNotificationService);
 
   form: FormGroup;
   providers: string[] = [];
@@ -169,9 +173,10 @@ export class MetadataSearcherComponent implements OnInit, OnDestroy, OnChanges {
       this.route.paramMap
         .pipe(
           switchMap(params => {
-            const bookId = +params.get('id')!;
-            if (this.bookId !== bookId) {
-              this.bookId = bookId;
+            const rawBookId = params.get('bookId');
+            const parsedBookId = rawBookId !== null ? Number(rawBookId) : NaN;
+            if (!isNaN(parsedBookId) && parsedBookId > 0 && this.bookId !== parsedBookId) {
+              this.bookId = parsedBookId;
               this.cancelRequest$.next();
               this.loading = false;
               this.allFetchedMetadata = [];
@@ -416,6 +421,10 @@ export class MetadataSearcherComponent implements OnInit, OnDestroy, OnChanges {
             this.ifAlive(() => {
               this.loading = false;
               this.providerLoading.clear();
+              const summary = this.translocoService.translate('common.error');
+              const detail = error?.error?.message || 'Failed to fetch metadata from providers.';
+              this.failureNotifications.reportSafe(summary, detail);
+              this.messageService.add({severity: 'error', summary, detail, life: 4000});
             });
           },
           complete: () => {
@@ -746,7 +755,7 @@ export class MetadataSearcherComponent implements OnInit, OnDestroy, OnChanges {
       const providerName = metadata.provider || 'Link';
       return `<a href="${metadata.externalUrl}" target="_blank">${providerName}</a>`;
     }
-    throw new Error("No provider ID found in metadata.");
+    return '';
   }
 
   trackByMetadata(index: number, metadata: BookMetadata): string {

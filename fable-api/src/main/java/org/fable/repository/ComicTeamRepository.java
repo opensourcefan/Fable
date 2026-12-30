@@ -11,7 +11,7 @@ public interface ComicTeamRepository extends JpaRepository<ComicTeamEntity, Long
 
     Optional<ComicTeamEntity> findByName(String name);
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Modifying(flushAutomatically = true)
     @Query(value = "DELETE FROM comic_team WHERE id NOT IN (SELECT DISTINCT team_id FROM comic_metadata_team_mapping)", nativeQuery = true)
     void deleteOrphaned();
 }

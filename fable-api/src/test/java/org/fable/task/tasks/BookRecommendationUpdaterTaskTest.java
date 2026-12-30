@@ -12,6 +12,7 @@ import org.fable.model.websocket.Topic;
 import org.fable.service.NotificationService;
 import org.fable.service.book.BookQueryService;
 import org.fable.service.recommender.BookVectorService;
+import org.fable.task.TaskCancellationManager;
 import org.fable.task.TaskStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,8 @@ class BookRecommendationUpdaterTaskTest {
     private BookVectorService vectorService;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private TaskCancellationManager cancellationManager;
 
     @InjectMocks
     private BookRecommendationUpdaterTask task;

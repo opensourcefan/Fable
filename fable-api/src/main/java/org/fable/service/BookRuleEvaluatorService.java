@@ -40,11 +40,11 @@ public class BookRuleEvaluatorService {
             query.distinct(true);
 
             Join<BookEntity, UserBookProgressEntity> progressJoin = root.join("userBookProgress", JoinType.LEFT);
-
-            Predicate userPredicate = cb.or(
-                    cb.isNull(progressJoin.get("user").get("id")),
-                    cb.equal(progressJoin.get("user").get("id"), userId)
-            );
+            if (userId != null) {
+                progressJoin.on(cb.equal(progressJoin.get("user").get("id"), userId));
+            } else {
+                progressJoin.on(cb.disjunction());
+            }
 
             Predicate notDeleted = cb.or(
                     cb.isNull(root.get("deleted")),
@@ -53,7 +53,7 @@ public class BookRuleEvaluatorService {
 
             Predicate rulePredicate = buildPredicate(groupRule, query, cb, root, progressJoin, userId);
 
-            return cb.and(userPredicate, notDeleted, rulePredicate);
+            return cb.and(notDeleted, rulePredicate);
         };
     }
 

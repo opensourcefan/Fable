@@ -1,6 +1,8 @@
 package org.fable.service.event;
 
 import org.fable.model.dto.Book;
+import org.fable.model.dto.FableUser;
+import org.fable.model.enums.UserPermission;
 import org.fable.model.websocket.LogNotification;
 import org.fable.model.websocket.Topic;
 import org.fable.service.book.BookService;
@@ -31,10 +33,20 @@ public class BookEventBroadcaster {
         this.libraryVisibilityService = libraryVisibilityService;
     }
 
+    private boolean canReceiveBook(FableUser user, Book book) {
+        if (user == null || book == null || !libraryVisibilityService.isLibraryAccessible(user, book.getLibraryId())) {
+            return false;
+        }
+        if (Boolean.TRUE.equals(book.getStaged())) {
+            return user.getPermissions() != null
+                    && (user.getPermissions().isAdmin() || UserPermission.CAN_EDIT_METADATA.isGranted(user.getPermissions()));
+        }
+        return true;
+    }
+
     public void broadcastBookAddEvent(Book book) {
-        Long libraryId = book.getLibraryId();
         userService.getFableUsers().stream()
-                .filter(u -> libraryVisibilityService.isLibraryAccessible(u, libraryId))
+                .filter(u -> canReceiveBook(u, book))
                 .forEach(u -> {
                     String username = u.getUsername();
                     Book enrichedBook = book.toBuilder().build();
@@ -45,9 +57,8 @@ public class BookEventBroadcaster {
     }
 
     public void broadcastBookUpdateEvent(Book book) {
-        Long libraryId = book.getLibraryId();
         userService.getFableUsers().stream()
-                .filter(u -> libraryVisibilityService.isLibraryAccessible(u, libraryId))
+                .filter(u -> canReceiveBook(u, book))
                 .forEach(u -> {
                     String username = u.getUsername();
                     Book enrichedBook = book.toBuilder().build();
@@ -56,24 +67,31 @@ public class BookEventBroadcaster {
                 });
     }
 
-    public void broadcastBookBatchUpdateEvent(java.util.Collection<Book> books) {
-        if (books == null || books.isEmpty()) return;
-        java.util.Set<Long> libraryIds = books.stream()
-                .map(Book::getLibraryId)
-                .collect(java.util.stream.Collectors.toSet());
-
+    public void broadcastBookMetadataUpdateEvent(Book book) {
         userService.getFableUsers().stream()
-                .filter(u -> {
-                    java.util.Set<Long> accessible = libraryVisibilityService.getAccessibleLibraryIds(u);
-                    return libraryIds.stream().anyMatch(accessible::contains);
-                })
+                .filter(u -> canReceiveBook(u, book))
                 .forEach(u -> {
                     String username = u.getUsername();
-                    java.util.List<Book> enrichedBooks = books.stream()
-                            .map(b -> b.toBuilder().build())
-                            .collect(java.util.stream.Collectors.toList());
-                    bookService.enrichBooksWithAiFlags(enrichedBooks, u.getId());
-                    messagingTemplate.convertAndSendToUser(username, Topic.BOOK_METADATA_BATCH_UPDATE.getPath(), enrichedBooks);
+                    Book enrichedBook = book.toBuilder().build();
+                    bookService.enrichBooksWithAiFlags(java.util.List.of(enrichedBook), u.getId());
+                    messagingTemplate.convertAndSendToUser(username, Topic.BOOK_METADATA_UPDATE.getPath(), enrichedBook);
                 });
+    }
+
+    public void broadcastBookBatchUpdateEvent(java.util.Collection<Book> books) {
+        if (books == null || books.isEmpty()) return;
+
+        userService.getFableUsers().forEach(u -> {
+            java.util.List<Book> visibleBooks = books.stream()
+                    .filter(b -> canReceiveBook(u, b))
+                    .map(b -> b.toBuilder().build())
+                    .collect(java.util.stream.Collectors.toList());
+            if (visibleBooks.isEmpty()) {
+                return;
+            }
+            String username = u.getUsername();
+            bookService.enrichBooksWithAiFlags(visibleBooks, u.getId());
+            messagingTemplate.convertAndSendToUser(username, Topic.BOOK_METADATA_BATCH_UPDATE.getPath(), visibleBooks);
+        });
     }
 }

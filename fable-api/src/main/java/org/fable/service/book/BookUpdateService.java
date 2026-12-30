@@ -13,21 +13,23 @@ import org.fable.model.enums.FetchedMetadataProposalStatus;
 import org.fable.model.enums.ReadStatus;
 import org.fable.model.enums.UserPermission;
 import org.fable.repository.*;
+import org.fable.service.kobo.KoboAutoShelfService;
 import org.fable.service.library.LibraryVisibilityService;
 import org.fable.service.progress.ReadingProgressService;
-import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.EnumUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Slf4j
-@AllArgsConstructor
 @Service
 public class BookUpdateService {
 
@@ -45,6 +47,63 @@ public class BookUpdateService {
     private final EbookViewerPreferenceRepository ebookViewerPreferenceRepository;
     private final LibraryVisibilityService libraryVisibilityService;
     private final MetadataFetchProposalRepository proposalRepository;
+    private final KoboAutoShelfService koboAutoShelfService;
+
+    @Autowired
+    public BookUpdateService(
+            BookRepository bookRepository,
+            PdfViewerPreferencesRepository pdfViewerPreferencesRepository,
+            CbxViewerPreferencesRepository cbxViewerPreferencesRepository,
+            NewPdfViewerPreferencesRepository newPdfViewerPreferencesRepository,
+            ShelfRepository shelfRepository,
+            BookMapper bookMapper,
+            UserRepository userRepository,
+            UserBookProgressRepository userBookProgressRepository,
+            AuthenticationService authenticationService,
+            BookQueryService bookQueryService,
+            ReadingProgressService readingProgressService,
+            EbookViewerPreferenceRepository ebookViewerPreferenceRepository,
+            LibraryVisibilityService libraryVisibilityService,
+            MetadataFetchProposalRepository proposalRepository,
+            KoboAutoShelfService koboAutoShelfService) {
+        this.bookRepository = bookRepository;
+        this.pdfViewerPreferencesRepository = pdfViewerPreferencesRepository;
+        this.cbxViewerPreferencesRepository = cbxViewerPreferencesRepository;
+        this.newPdfViewerPreferencesRepository = newPdfViewerPreferencesRepository;
+        this.shelfRepository = shelfRepository;
+        this.bookMapper = bookMapper;
+        this.userRepository = userRepository;
+        this.userBookProgressRepository = userBookProgressRepository;
+        this.authenticationService = authenticationService;
+        this.bookQueryService = bookQueryService;
+        this.readingProgressService = readingProgressService;
+        this.ebookViewerPreferenceRepository = ebookViewerPreferenceRepository;
+        this.libraryVisibilityService = libraryVisibilityService;
+        this.proposalRepository = proposalRepository;
+        this.koboAutoShelfService = koboAutoShelfService;
+    }
+
+    public BookUpdateService(
+            BookRepository bookRepository,
+            PdfViewerPreferencesRepository pdfViewerPreferencesRepository,
+            CbxViewerPreferencesRepository cbxViewerPreferencesRepository,
+            NewPdfViewerPreferencesRepository newPdfViewerPreferencesRepository,
+            ShelfRepository shelfRepository,
+            BookMapper bookMapper,
+            UserRepository userRepository,
+            UserBookProgressRepository userBookProgressRepository,
+            AuthenticationService authenticationService,
+            BookQueryService bookQueryService,
+            ReadingProgressService readingProgressService,
+            EbookViewerPreferenceRepository ebookViewerPreferenceRepository,
+            LibraryVisibilityService libraryVisibilityService,
+            MetadataFetchProposalRepository proposalRepository) {
+        this(bookRepository, pdfViewerPreferencesRepository, cbxViewerPreferencesRepository,
+                newPdfViewerPreferencesRepository, shelfRepository, bookMapper, userRepository,
+                userBookProgressRepository, authenticationService, bookQueryService,
+                readingProgressService, ebookViewerPreferenceRepository, libraryVisibilityService,
+                proposalRepository, null);
+    }
 
     public void updateBookViewerSetting(long bookId, BookViewerSettings bookViewerSettings) {
         BookEntity book = bookRepository.findByIdWithBookFiles(bookId).orElseThrow(() -> ApiError.BOOK_NOT_FOUND.createException(bookId));
@@ -178,6 +237,29 @@ public class BookUpdateService {
                 Instant.now(),
                 user.getId()
         );
+
+        if (koboAutoShelfService != null) {
+            Runnable autoAddReleased = () -> {
+                for (Long releasedId : releasedIds) {
+                    try {
+                        koboAutoShelfService.autoAddBookToKoboShelves(releasedId);
+                    } catch (Exception e) {
+                        log.warn("Failed to auto-add released book {} to Kobo shelves: {}", releasedId, e.getMessage());
+                    }
+                }
+            };
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        autoAddReleased.run();
+                    }
+                });
+            } else {
+                autoAddReleased.run();
+            }
+        }
+
         return buildBooksWithProgress(changed, user.getId());
     }
 

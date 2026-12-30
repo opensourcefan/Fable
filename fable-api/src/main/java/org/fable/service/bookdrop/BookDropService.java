@@ -68,6 +68,7 @@ public class BookDropService {
     private final BookRepository bookRepository;
     private final BookdropMonitoringService bookdropMonitoringService;
     private final NotificationService notificationService;
+    private final org.fable.service.event.BookEventBroadcaster bookEventBroadcaster;
     private final FailureNotificationService failureNotificationService;
     private final MetadataRefreshService metadataRefreshService;
     private final BookdropNotificationService bookdropNotificationService;
@@ -308,29 +309,35 @@ public class BookDropService {
     }
 
     private void unregisterAffectedLibraries(Set<Long> libraryIds) {
+        int unregisteredCount = 0;
         for (Long libraryId : libraryIds) {
-            monitoringRegistrationService.unregisterLibrary(libraryId);
-            log.debug("Unregistered library {} from monitoring", libraryId);
+            if (monitoringRegistrationService.isLibraryMonitored(libraryId)) {
+                monitoringRegistrationService.unregisterLibrary(libraryId);
+                unregisteredCount++;
+                log.debug("Unregistered library {} from monitoring", libraryId);
+            }
         }
-        log.info("Unregistered {} libraries from monitoring", libraryIds.size());
+        log.info("Unregistered {} libraries from monitoring", unregisteredCount);
     }
 
     private void reregisterAffectedLibraries(Set<Long> libraryIds) {
+        int reregisteredCount = 0;
         for (Long libraryId : libraryIds) {
             try {
                 LibraryEntity library = libraryRepository.findById(libraryId).orElse(null);
-                if (library != null) {
+                if (library != null && library.isWatch()) {
                     for (LibraryPathEntity libPath : library.getLibraryPaths()) {
                         Path libraryRoot = Path.of(libPath.getPath());
                         monitoringRegistrationService.registerLibraryPaths(libraryId, libraryRoot);
                         log.debug("Re-registered library {} path {} for monitoring", libraryId, libraryRoot);
                     }
+                    reregisteredCount++;
                 }
             } catch (Exception e) {
                 log.warn("Failed to re-register library {} for monitoring: {}", libraryId, e.getMessage());
             }
         }
-        log.info("Re-registered {} libraries for monitoring", libraryIds.size());
+        log.info("Re-registered {} libraries for monitoring", reregisteredCount);
     }
 
     private void updateFinalResults(BookdropFinalizeResult results, AtomicInteger totalFilesProcessed, AtomicInteger failedCount) {
@@ -514,7 +521,11 @@ public class BookDropService {
         BookEntity bookEntity = bookRepository.findById(fileProcessResult.getBook().getId())
                 .orElseThrow(() -> ApiError.FILE_NOT_FOUND.createException("Book ID missing after import"));
 
-        notificationService.sendMessage(Topic.BOOK_ADD, fileProcessResult.getBook());
+        if (bookEventBroadcaster != null) {
+            bookEventBroadcaster.broadcastBookAddEvent(fileProcessResult.getBook());
+        } else {
+            notificationService.sendMessage(Topic.BOOK_ADD, fileProcessResult.getBook());
+        }
         MetadataUpdateContext context = MetadataUpdateContext.builder()
                 .bookEntity(bookEntity)
                 .metadataUpdateWrapper(MetadataUpdateWrapper.builder()
@@ -528,7 +539,9 @@ public class BookDropService {
                 .build();
 
         metadataRefreshService.updateBookMetadata(context);
-        koboAutoShelfService.autoAddBookToKoboShelves(bookEntity.getId());
+        if (!Boolean.TRUE.equals(bookEntity.getStaged())) {
+            koboAutoShelfService.autoAddBookToKoboShelves(bookEntity.getId());
+        }
 
         cleanupBookdropData(bookdropFile);
 

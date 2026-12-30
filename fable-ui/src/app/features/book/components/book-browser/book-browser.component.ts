@@ -477,7 +477,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get canShowDirectoryExplorer(): boolean {
-    if (this.isMobile || !this.entityType) {
+    if (this.mobileUx.isMobileOrTablet || !this.entityType) {
       return false;
     }
 
@@ -828,7 +828,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private handleNavigationStart(event: NavigationStart): void {
-    if (!this.isMobile) {
+    if (!this.mobileUx.isMobileOrTablet) {
       return;
     }
 
@@ -836,7 +836,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       this.forceCloseMobileRightSidebar(false);
     }
     if (event.navigationTrigger !== 'popstate' &&
-      (this.isSortPopoverOpen || this.isDisplaySettingsOpen || this.isColumnPopoverOpen)) {
+      (this.isSortPopoverOpen || this.isDisplaySettingsOpen || this.isColumnPopoverOpen || this.mobileDirectoryPopoverOpen)) {
       this.forceCloseHeaderPopovers(false);
     }
   }
@@ -1793,9 +1793,14 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
         this.writeProgressService.show(this.t.translate('book.browser.loading.deleting', {count}));
 
         this.bookService.deleteBooks(this.selectedBooks, true)
-          .subscribe(() => {
-            this.writeProgressService.complete(`Deleted ${count} book${count === 1 ? '' : 's'}`);
-            this.bookSelectionService.deselectAll();
+          .subscribe({
+            next: () => {
+              this.writeProgressService.complete(`Deleted ${count} book${count === 1 ? '' : 's'}`);
+              this.bookSelectionService.deselectAll();
+            },
+            error: () => {
+              this.writeProgressService.fail(`Failed to delete ${count} book${count === 1 ? '' : 's'}`);
+            }
           });
       }
     });
@@ -1840,12 +1845,17 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     this.writeProgressService.show(this.t.translate('book.browser.loading.deleting', {count}));
 
     this.bookService.deleteBooks(this.selectedBooks, false, mode)
-      .subscribe(() => {
-        const detail = mode === 'REMOVE_FOREVER'
-          ? `Removed ${count} book${count === 1 ? '' : 's'} from library permanently`
-          : `Removed ${count} book${count === 1 ? '' : 's'} from library until next scan`;
-        this.writeProgressService.complete(detail);
-        this.bookSelectionService.deselectAll();
+      .subscribe({
+        next: () => {
+          const detail = mode === 'REMOVE_FOREVER'
+            ? `Removed ${count} book${count === 1 ? '' : 's'} from library permanently`
+            : `Removed ${count} book${count === 1 ? '' : 's'} from library until next scan`;
+          this.writeProgressService.complete(detail);
+          this.bookSelectionService.deselectAll();
+        },
+        error: () => {
+          this.writeProgressService.fail(`Failed to remove ${count} book${count === 1 ? '' : 's'} from library`);
+        }
       });
   }
 
@@ -2012,7 +2022,9 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
 
         this.pendingGridViewportReset = false;
 
-        this.visibleBookIds = new Set(books.map(book => book.id));
+        this.visibleBookIds = new Set(
+          books.flatMap(book => (book.seriesBooks && book.seriesBooks.length > 0 ? book.seriesBooks.map(b => b.id) : [book.id]))
+        );
         this.bookSelectionService.setCurrentBooks(books);
         this.bookNavigationService.setAvailableBookIds(books.map(book => book.id));
         this.updateSelectionVisibility();
@@ -2548,7 +2560,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     this.dynamicDialogRef = this.dialogHelperService.openBookTypeAssignerDialog(null, this.selectedBooks);
     if (this.dynamicDialogRef) {
       this.dynamicDialogRef.onClose.subscribe(result => {
-        if (result.assigned) {
+        if (result?.assigned) {
           this.bookSelectionService.deselectAll();
         }
       });
@@ -2835,7 +2847,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
           life: 3000
         });
         this.deselectAllBooks();
-        this.bookService.refreshBooks();
+        this.bookService.refreshBooks().pipe(takeUntil(this.destroy$)).subscribe();
       },
       error: () => {
         this.toastError('Error', 'Failed to mark books for AI Search.');
@@ -2902,7 +2914,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
               life: 3000
             });
             this.deselectAllBooks();
-            this.bookService.refreshBooks();
+            this.bookService.refreshBooks().pipe(takeUntil(this.destroy$)).subscribe();
           },
           error: () => {
             this.toastError('Error', 'Failed to start embedding marked books.');
@@ -2936,7 +2948,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
               life: 3000
             });
             this.deselectAllBooks();
-            this.bookService.refreshBooks();
+            this.bookService.refreshBooks().pipe(takeUntil(this.destroy$)).subscribe();
           },
           error: () => {
             this.toastError('Error', 'Failed to delete embeddings.');

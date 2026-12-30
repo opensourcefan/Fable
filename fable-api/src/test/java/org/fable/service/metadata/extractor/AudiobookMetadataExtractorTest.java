@@ -727,6 +727,33 @@ class AudiobookMetadataExtractorTest {
         return audioFile;
     }
 
+    @Test
+    void hungFfprobeProcessIsKilledByWatchdogWithoutBlockingIndefinitely() throws Exception {
+        Path fakeFfprobe = tempDir.resolve("fake-ffprobe.sh");
+        java.nio.file.Files.writeString(fakeFfprobe, "#!/bin/sh\nsleep 30\n");
+        fakeFfprobe.toFile().setExecutable(true);
+
+        when(ffprobeService.getFfprobeBinary()).thenReturn(fakeFfprobe);
+
+        int previousTimeout = AudiobookMetadataExtractor.ffprobeTimeoutSeconds;
+        AudiobookMetadataExtractor.ffprobeTimeoutSeconds = 1;
+        try (MockedStatic<AudioFileIO> mocked = mockStatic(AudioFileIO.class)) {
+            AudioFile audioFile = mockAudioFile("Hung Book", "Track", null);
+            File file = tempDir.resolve("hung.m4b").toFile();
+            mocked.when(() -> AudioFileIO.read(file)).thenReturn(audioFile);
+
+            long startMs = System.currentTimeMillis();
+            BookMetadata metadata = extractor.extractMetadata(file);
+            long elapsedMs = System.currentTimeMillis() - startMs;
+
+            assertThat(metadata.getTitle()).isEqualTo("Hung Book");
+            assertThat(elapsedMs).isLessThan(10_000L);
+            verify(ffprobeService).getFfprobeBinary();
+        } finally {
+            AudiobookMetadataExtractor.ffprobeTimeoutSeconds = previousTimeout;
+        }
+    }
+
     private void stubRemainingTagFields(Tag tag) {
         when(tag.getFirst(FieldKey.COMPOSER)).thenReturn("");
         when(tag.getFirst(FieldKey.COMMENT)).thenReturn("");

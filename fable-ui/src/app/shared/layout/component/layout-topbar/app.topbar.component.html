@@ -243,17 +243,14 @@
               </li>
             }
             @case ('theme') {
-              <li class="topbar-item-relative">
+              <li>
                 <button type="button"
                         class="topbar-item config-item"
-                        enterActiveClass="animate-scalein"
-                        enterFromClass="hidden"
-                        leaveActiveClass="animate-fadeout"
-                        leaveToClass="hidden"
-                        pStyleClass="@next" [hideOnOutsideClick]="true">
+                        (click)="themePopover.toggle($event)"
+                        [pTooltip]="item.label"
+                        tooltipPosition="bottom">
                   <i class="pi pi-palette"></i>
                 </button>
-                <app-theme-configurator></app-theme-configurator>
               </li>
             }
             @case ('settings') {
@@ -514,6 +511,23 @@
     </button>
     <p-popover #toolbarEditorPop [dismissable]="!toolbarEditor?.isDragging" appendTo="body" styleClass="toolbar-editor-popover" (onShow)="toolbarEditor.syncItems()">
       <app-toolbar-editor #toolbarEditor (saved)="toolbarEditorPop.hide()" (cancelled)="toolbarEditorPop.hide()"></app-toolbar-editor>
+    </p-popover>
+
+    <p-popover #themePopover [dismissable]="true" appendTo="body" styleClass="theme-configurator-popover" (onShow)="onThemePopoverShow()" (onHide)="onThemePopoverHide()">
+      <div class="theme-popover-header">
+        <span class="theme-popover-title">{{ t('theme') }}</span>
+        <p-button
+          icon="pi pi-times"
+          [text]="true"
+          [rounded]="true"
+          size="small"
+          (click)="themePopover.hide()"
+          aria-label="Close"
+          pTooltip="Close"
+          tooltipPosition="left">
+        </p-button>
+      </div>
+      <app-theme-configurator></app-theme-configurator>
     </p-popover>
 
     @if (showMobileBookFilterTrigger) {

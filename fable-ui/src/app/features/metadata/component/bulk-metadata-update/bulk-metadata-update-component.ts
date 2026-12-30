@@ -64,12 +64,12 @@ export class BulkMetadataUpdateComponent implements OnInit {
   private readonly bookMetadataManageService = inject(BookMetadataManageService);
   private readonly writeProgressService = inject(WriteProgressService);
 
-  allAuthors!: string[];
-  allGenres!: string[];
-  allMoods!: string[];
-  allTags!: string[];
-  allPublishers!: string[];
-  allSeries!: string[];
+  allAuthors: string[] = [];
+  allGenres: string[] = [];
+  allMoods: string[] = [];
+  allTags: string[] = [];
+  allPublishers: string[] = [];
+  allSeries: string[] = [];
   filteredGenres: string[] = [];
   filteredAuthors: string[] = [];
   filteredMoods: string[] = [];
@@ -241,7 +241,7 @@ export class BulkMetadataUpdateComponent implements OnInit {
 
       publishedDate: this.clearFields.publishedDate
         ? null
-        : (formValue.publishedDate ? new Date(formValue.publishedDate).toISOString().split('T')[0] : undefined),
+        : (formValue.publishedDate ? this.formatLocalDate(formValue.publishedDate) : undefined),
       clearPublishedDate: this.clearFields.publishedDate,
 
       genres: this.clearFields.genres ? [] : (formValue.genres?.length ? formValue.genres : undefined),
@@ -291,5 +291,13 @@ export class BulkMetadataUpdateComponent implements OnInit {
 
   clearCoverFile(): void {
     this.selectedCoverFile = null;
+  }
+
+  private formatLocalDate(value: Date | string): string {
+    const date = value instanceof Date ? value : new Date(value);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   }
 }
