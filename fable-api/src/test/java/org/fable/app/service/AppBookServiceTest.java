@@ -76,9 +76,8 @@ class AppBookServiceTest {
     void getBooksByMagicShelf_includesPhysicalBooksWithoutFiles() {
         mockAdminUser();
 
-        Book book = Book.builder().id(10L).build();
-        when(magicShelfBookService.getBooksByMagicShelfId(userId, 7L, 0, 20))
-                .thenReturn(new PageImpl<>(List.of(book), PageRequest.of(0, 20), 1));
+        when(magicShelfBookService.getBookIdsPageByMagicShelfId(userId, 7L, 0, 20))
+                .thenReturn(new PageImpl<>(List.of(10L), PageRequest.of(0, 20), 1));
 
         BookEntity physicalBook = BookEntity.builder()
                 .id(10L)
@@ -86,7 +85,7 @@ class AppBookServiceTest {
                 .metadata(BookMetadataEntity.builder().title("Physical Book").build())
                 .bookFiles(new ArrayList<>())
                 .build();
-        when(bookRepository.findAllById(Set.of(10L))).thenReturn(List.of(physicalBook));
+        when(bookRepository.findAllById(anySet())).thenReturn(List.of(physicalBook));
         when(userBookProgressRepository.findByUserIdAndBookIdIn(eq(userId), anySet())).thenReturn(Collections.emptyList());
         when(mobileBookMapper.toSummary(eq(physicalBook), eq(null)))
                 .thenReturn(AppBookSummary.builder().id(10L).title("Physical Book").build());
@@ -102,9 +101,8 @@ class AppBookServiceTest {
     void getBooksByMagicShelf_skipsNonPhysicalBooksWithoutFiles() {
         mockAdminUser();
 
-        Book book = Book.builder().id(11L).build();
-        when(magicShelfBookService.getBooksByMagicShelfId(userId, 7L, 0, 20))
-                .thenReturn(new PageImpl<>(List.of(book), PageRequest.of(0, 20), 1));
+        when(magicShelfBookService.getBookIdsPageByMagicShelfId(userId, 7L, 0, 20))
+                .thenReturn(new PageImpl<>(List.of(11L), PageRequest.of(0, 20), 1));
 
         BookEntity filelessShell = BookEntity.builder()
                 .id(11L)
@@ -112,7 +110,7 @@ class AppBookServiceTest {
                 .metadata(BookMetadataEntity.builder().title("Shell Book").build())
                 .bookFiles(new ArrayList<>())
                 .build();
-        when(bookRepository.findAllById(Set.of(11L))).thenReturn(List.of(filelessShell));
+        when(bookRepository.findAllById(anySet())).thenReturn(List.of(filelessShell));
         when(userBookProgressRepository.findByUserIdAndBookIdIn(eq(userId), anySet())).thenReturn(Collections.emptyList());
 
         AppPageResponse<AppBookSummary> result = service.getBooksByMagicShelf(7L, 0, 20);

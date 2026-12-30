@@ -142,7 +142,7 @@ public interface BookRepository extends JpaRepository<BookEntity, Long>, JpaSpec
      * Reducing the fetch graph from 9 to 6 associations cuts the cartesian product in the
      * entity fetch, improving paged query performance.
      */
-    @EntityGraph(attributePaths = {"metadata", "metadata.authors", "metadata.categories", "libraryPath", "library", "bookFiles"})
+    @EntityGraph(attributePaths = {"metadata", "metadata.comicMetadata", "metadata.authors", "metadata.categories", "libraryPath", "library", "bookFiles"})
     @Query("SELECT b FROM BookEntity b WHERE b.id IN :bookIds AND (b.deleted IS NULL OR b.deleted = false)")
     List<BookEntity> findAllGridSummaryByIds(@Param("bookIds") Set<Long> bookIds);
 

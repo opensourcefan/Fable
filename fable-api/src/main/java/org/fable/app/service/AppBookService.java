@@ -296,25 +296,28 @@ public class AppBookService {
         int pageNum = validatePageNumber(page);
         int pageSize = validatePageSize(size);
 
-        var booksPage = magicShelfBookService.getBooksByMagicShelfId(userId, magicShelfId, pageNum, pageSize);
+        var bookIdsPage = magicShelfBookService.getBookIdsPageByMagicShelfId(userId, magicShelfId, pageNum, pageSize);
+        List<Long> orderedBookIds = bookIdsPage.getContent();
 
-        Set<Long> bookIds = booksPage.getContent().stream()
-                .map(Book::getId)
-                .collect(Collectors.toSet());
-
-        if (bookIds.isEmpty()) {
-            return AppPageResponse.of(Collections.emptyList(), pageNum, pageSize, booksPage.getTotalElements());
+        if (orderedBookIds.isEmpty()) {
+            return AppPageResponse.of(Collections.emptyList(), pageNum, pageSize, bookIdsPage.getTotalElements());
         }
 
-        List<BookEntity> bookEntities = bookRepository.findAllById(bookIds);
-        Map<Long, UserBookProgressEntity> progressMap = getProgressMapForBooks(userId, bookEntities);
+        List<BookEntity> fetchedEntities = bookRepository.findAllById(new LinkedHashSet<>(orderedBookIds));
+        Map<Long, BookEntity> entitiesById = fetchedEntities.stream()
+                .collect(Collectors.toMap(BookEntity::getId, Function.identity(), (a, b) -> a));
+        List<BookEntity> orderedEntities = orderedBookIds.stream()
+                .map(entitiesById::get)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, UserBookProgressEntity> progressMap = getProgressMapForBooks(userId, orderedEntities);
 
-        List<AppBookSummary> summaries = bookEntities.stream()
-            .filter(this::isAppVisibleBook)
+        List<AppBookSummary> summaries = orderedEntities.stream()
+                .filter(this::isAppVisibleBook)
                 .map(bookEntity -> mobileBookMapper.toSummary(bookEntity, progressMap.get(bookEntity.getId())))
                 .collect(Collectors.toList());
 
-        return AppPageResponse.of(summaries, pageNum, pageSize, booksPage.getTotalElements());
+        return AppPageResponse.of(summaries, pageNum, pageSize, bookIdsPage.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -458,11 +461,8 @@ public class AppBookService {
 
     private Set<Long> resolveMagicShelfBookIds(Long magicShelfId, Long userId) {
         // Reuse MagicShelfBookService which already handles access validation,
-        // rule evaluation, and library filtering.
-        var booksPage = magicShelfBookService.getBooksByMagicShelfId(userId, magicShelfId, 0, 10000);
-        return booksPage.getContent().stream()
-                .map(Book::getId)
-                .collect(Collectors.toSet());
+        // rule evaluation, library filtering, and content restrictions without full DTO mapping.
+        return new HashSet<>(magicShelfBookService.getBookIdsByMagicShelfId(userId, magicShelfId, 10000));
     }
 
     private List<String> getReadStatusOptions() {

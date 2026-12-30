@@ -111,10 +111,10 @@
 - [ ] **`C01-13`** — Magic Shelf Read IDOR, Non-Admin Public Shelf Escalation, and Cross-User Default Email Recipient Corruption *([01-backend-security-and-auth.md](01-backend-security-and-auth.md))*
 - [ ] **`C01-14`** — OIDC Group Sync (`ON_LOGIN`) Retains Stale Admin Privileges on Empty Group Match, Non-Atomic OIDC State Check, Refresh Race, and Broken Bearer-Only Logout *([01-backend-security-and-auth.md](01-backend-security-and-auth.md))*
 - [ ] **`C01-15`** — Missing `AiPanelDetectionEnabledInterceptor` Coverage on `/scan-missing` & Unprotected DuckDuckGo Cover Proxy *([01-backend-security-and-auth.md](01-backend-security-and-auth.md))*
-- [ ] **`C02-07`** — 100-query N+1 storm on every paged library grid load (`findAllGridSummaryByIds` omits `metadata.comicMetadata`) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
-- [ ] **`C02-08`** — Missing composite & lookup indexes on `book_file`, `book_embeddings`, `book_metadata`, `book`, and `metadata_fetch_proposals` *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
-- [ ] **`C02-09`** — Eager `@ManyToOne` / `@OneToOne` association cascade on `UserBookProgressEntity`, `UserBookFileProgressEntity`, `BookFileEntity`, and `FableUserEntity` causes hidden secondary `SELECT`s *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
-- [ ] **`C02-10`** — Severe over-fetching & N+1 storms in Magic Shelf, Story Arc, Library Rescan, and Embedding updates *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-07`** — 100-query N+1 storm on every paged library grid load (`findAllGridSummaryByIds` omits `metadata.comicMetadata`) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-08`** — Missing composite & lookup indexes on `book_file`, `book_embeddings`, `book_metadata`, `book`, and `metadata_fetch_proposals` *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-09`** — Eager `@ManyToOne` / `@OneToOne` association cascade on `UserBookProgressEntity`, `UserBookFileProgressEntity`, `BookFileEntity`, and `FableUserEntity` causes hidden secondary `SELECT`s *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-10`** — Severe over-fetching & N+1 storms in Magic Shelf, Story Arc, Library Rescan, and Embedding updates *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
 - [x] **`C03-12`** — `FileUploadService.uploadFile()` Silently Fails to Ingest Books into Unwatched Libraries *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [x] **`C03-13`** — `PendingDeletionPool` & `LibraryFileEventProcessor` Edge-Case Bugs (Wrong WS Payload, Null-Hash NPE, Supplementary Count, Drain Gap, Unstopped Thread) *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [ ] **`C03-14`** — Unbounded 7z/RAR Cover Memory Allocation & Early-Return Loop Bug in `CbxProcessor` *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
@@ -160,7 +160,7 @@
 
 ### `P3` (7 items)
 
-- [ ] **`C02-15`** — Query correctness & JPA hygiene defects (soft-deleted book counts, `LIKE` on `LocalDate`, Lombok `@Data` on entity, duplicate stream build, legacy HikariCP test query) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-15`** — Query correctness & JPA hygiene defects (soft-deleted book counts, `LIKE` on `LocalDate`, Lombok `@Data` on entity, duplicate stream build, legacy HikariCP test query) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
 - [ ] **`C04-17`** — `TempFetchedMetadataCleanupTask` Deletes Live `IN_PROGRESS` Jobs On-Demand; `BookMetadataService.toggleFieldLocks` Allows Arbitrary Single-`Boolean` Reflection Setter Invocation *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-18`** — Minor Cleanup: Dead Stub Classes, `RanobeDbParser` `ERROR`-Level Info Logging, and `AudiobookMetadataWriter` Ignoring `narratorLocked` *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C06-15`** — Redundant `/health` Calls & Uncached Fallback Probing in `AiServiceHealthService` + Dead Code & Doc Drift *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*

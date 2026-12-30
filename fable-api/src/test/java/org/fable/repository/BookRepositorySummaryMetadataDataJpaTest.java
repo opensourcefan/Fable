@@ -3,8 +3,10 @@ package org.fable.repository;
 import jakarta.persistence.EntityManager;
 import org.fable.FableApplication;
 import org.fable.config.BookmarkProperties;
+import org.fable.app.specification.AppBookSpecification;
 import org.fable.model.dto.GroupRule;
 import org.fable.model.dto.JoinType;
+import org.fable.model.entity.AuthorEntity;
 import org.fable.model.entity.BookEntity;
 import org.fable.model.entity.BookFileEntity;
 import org.fable.model.entity.BookMetadataEntity;
@@ -13,12 +15,16 @@ import org.fable.model.entity.ComicMetadataEntity;
 import org.fable.model.entity.FableUserEntity;
 import org.fable.model.entity.LibraryEntity;
 import org.fable.model.entity.LibraryPathEntity;
+import org.fable.model.entity.MagicShelfEntity;
+import org.fable.model.entity.StoryArcBookMappingEntity;
+import org.fable.model.entity.StoryArcEntity;
 import org.fable.model.entity.UserBookProgressEntity;
 import org.fable.model.enums.BookFileType;
 import org.fable.model.enums.FetchedMetadataProposalStatus;
 import org.fable.model.enums.ProvisioningMethod;
 import org.fable.model.enums.ReadStatus;
 import org.fable.service.BookRuleEvaluatorService;
+import org.fable.service.opds.MagicShelfBookService;
 import org.hibernate.Hibernate;
 import org.fable.service.task.TaskCronService;
 import org.junit.jupiter.api.Test;
@@ -36,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
@@ -112,6 +119,18 @@ class BookRepositorySummaryMetadataDataJpaTest {
 
     @Autowired
     private BookRuleEvaluatorService bookRuleEvaluatorService;
+
+    @Autowired
+    private UserBookProgressRepository userBookProgressRepository;
+
+    @Autowired
+    private StoryArcRepository storyArcRepository;
+
+    @Autowired
+    private AuthorRepository authorRepository;
+
+    @Autowired
+    private MagicShelfBookService magicShelfBookService;
 
     @Test
     void findAllWithSummaryMetadataByIds_keepsDescriptionAndComicMetadataLazy() {
@@ -242,6 +261,169 @@ class BookRepositorySummaryMetadataDataJpaTest {
 
         List<BookEntity> resultsForA = bookRepository.findAll(specForUserA);
         assertThat(resultsForA).extracting(BookEntity::getId).contains(bookId);
+    }
+
+    @Test
+    void findAllGridSummaryByIds_fetchesComicMetadataEagerlyWhileKeepingDescriptionLazy() {
+        long bookId = persistBookWithDescriptionAndComicMetadata();
+
+        entityManager.flush();
+        entityManager.clear();
+
+        BookEntity book = bookRepository.findAllGridSummaryByIds(Set.of(bookId)).getFirst();
+
+        assertThat(Hibernate.isPropertyInitialized(book.getMetadata(), "comicMetadata")).isTrue();
+        assertThat(book.getMetadata().getComicMetadata()).isNotNull();
+        assertThat(book.getMetadata().getComicMetadata().getIssueNumber()).isEqualTo("12");
+        assertThat(Hibernate.isPropertyInitialized(book.getMetadata(), "description")).isFalse();
+    }
+
+    @Test
+    void findByUserIdAndBookIdIn_keepsUserAndBookLazyWhileBookIdRemainsAccessibleDetached() {
+        long bookId = persistBookWithDescriptionAndComicMetadata();
+        BookEntity book = entityManager.find(BookEntity.class, bookId);
+
+        FableUserEntity user = FableUserEntity.builder()
+                .username("lazy-progress-user")
+                .email("lazy-progress@example.com")
+                .passwordHash("hash")
+                .name("Lazy Progress User")
+                .isDefaultPassword(false)
+                .provisioningMethod(ProvisioningMethod.LOCAL)
+                .build();
+        entityManager.persist(user);
+
+        UserBookProgressEntity progress = UserBookProgressEntity.builder()
+                .user(user)
+                .book(book)
+                .readStatus(ReadStatus.READING)
+                .epubProgressPercent(42.5f)
+                .build();
+        entityManager.persist(progress);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        List<UserBookProgressEntity> loaded = userBookProgressRepository.findByUserIdAndBookIdIn(user.getId(), Set.of(bookId));
+        assertThat(loaded).hasSize(1);
+        UserBookProgressEntity row = loaded.getFirst();
+        assertThat(Hibernate.isInitialized(row.getUser())).isFalse();
+        assertThat(Hibernate.isInitialized(row.getBook())).isFalse();
+
+        entityManager.clear();
+        assertThat(row.getBook().getId()).isEqualTo(bookId);
+        assertThat(row.getReadStatus()).isEqualTo(ReadStatus.READING);
+    }
+
+    @Test
+    void storyArcAndAuthorSummaries_excludeSoftDeletedBooks() {
+        long activeBookId = persistBookWithDescriptionAndComicMetadata();
+        BookEntity activeBook = entityManager.find(BookEntity.class, activeBookId);
+        LibraryEntity library = activeBook.getLibrary();
+        LibraryPathEntity libraryPath = activeBook.getLibraryPath();
+
+        BookEntity deletedBook = BookEntity.builder()
+                .library(library)
+                .libraryPath(libraryPath)
+                .addedOn(Instant.parse("2026-01-02T00:00:00Z"))
+                .deleted(true)
+                .build();
+        entityManager.persist(deletedBook);
+
+        BookMetadataEntity deletedMeta = BookMetadataEntity.builder()
+                .bookId(deletedBook.getId())
+                .book(deletedBook)
+                .title("Deleted Book")
+                .build();
+        entityManager.persist(deletedMeta);
+        deletedBook.setMetadata(deletedMeta);
+
+        AuthorEntity author = AuthorEntity.builder().name("Soft Delete Test Author").build();
+        entityManager.persist(author);
+        activeBook.getMetadata().setAuthors(new java.util.ArrayList<>(List.of(author)));
+        deletedMeta.setAuthors(new java.util.ArrayList<>(List.of(author)));
+
+        StoryArcEntity arc = StoryArcEntity.builder()
+                .name("Soft Delete Test Arc")
+                .rowTitles("Chapter 1")
+                .coverBookId(deletedBook.getId())
+                .build();
+        entityManager.persist(arc);
+        entityManager.persist(StoryArcBookMappingEntity.builder()
+                .storyArcId(arc.getId())
+                .storyArcName(arc.getName())
+                .bookId(activeBookId)
+                .rowIndex(0)
+                .colIndex(0)
+                .build());
+        entityManager.persist(StoryArcBookMappingEntity.builder()
+                .storyArcId(arc.getId())
+                .storyArcName(arc.getName())
+                .bookId(deletedBook.getId())
+                .rowIndex(0)
+                .colIndex(1)
+                .build());
+
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Object[]> arcRows = storyArcRepository.findStoryArcSummariesWithUserProgress(999L, Set.of(library.getId()));
+        Object[] arcRow = arcRows.stream()
+                .filter(r -> "Soft Delete Test Arc".equals(((StoryArcEntity) r[0]).getName()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(((Number) arcRow[1]).longValue()).isEqualTo(1L);
+        assertThat(((Number) arcRow[3]).longValue()).isEqualTo(activeBookId);
+
+        List<Object[]> authorRows = authorRepository.findAllWithBookCountByLibraryIds(Set.of(library.getId()));
+        Object[] authorRow = authorRows.stream()
+                .filter(r -> "Soft Delete Test Author".equals(((AuthorEntity) r[0]).getName()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(((Number) authorRow[1]).longValue()).isEqualTo(1L);
+    }
+
+    @Test
+    void withPublishedYear_filtersByLocalDateRange() {
+        long bookId = persistBookWithDescriptionAndComicMetadata();
+        BookEntity book = entityManager.find(BookEntity.class, bookId);
+        book.getMetadata().setPublishedDate(LocalDate.of(2024, 6, 15));
+
+        entityManager.flush();
+        entityManager.clear();
+
+        List<BookEntity> matched = bookRepository.findAll(AppBookSpecification.withPublishedYear(2024));
+        List<BookEntity> unmatched = bookRepository.findAll(AppBookSpecification.withPublishedYear(2023));
+
+        assertThat(matched).extracting(BookEntity::getId).contains(bookId);
+        assertThat(unmatched).extracting(BookEntity::getId).doesNotContain(bookId);
+    }
+
+    @Test
+    void magicShelfBookService_publicShelfAllowsAnonymousUserWithoutCrashing() {
+        long bookId = persistBookWithDescriptionAndComicMetadata();
+
+        MagicShelfEntity publicShelf = MagicShelfEntity.builder()
+                .userId(1L)
+                .name("Public Anonymous Test Shelf")
+                .icon("book")
+                .isPublic(true)
+                .filterJson("{\"type\":\"group\",\"join\":\"and\",\"rules\":[]}")
+                .build();
+        entityManager.persist(publicShelf);
+        entityManager.flush();
+        // H2 JSON columns wrap plain VARCHAR bindings as JSON strings; store as a raw JSON object
+        // to match MariaDB's JSON (= LONGTEXT) column behavior.
+        entityManager.createNativeQuery("UPDATE magic_shelf SET filter_json = '{\"type\":\"group\",\"join\":\"and\",\"rules\":[]}' FORMAT JSON WHERE id = :id")
+                .setParameter("id", publicShelf.getId())
+                .executeUpdate();
+        entityManager.clear();
+
+        List<Long> ids = magicShelfBookService.getBookIdsByMagicShelfId(null, publicShelf.getId(), 100);
+        assertThat(ids).contains(bookId);
+
+        Page<Long> idPage = magicShelfBookService.getBookIdsPageByMagicShelfId(null, publicShelf.getId(), 0, 20);
+        assertThat(idPage.getContent()).contains(bookId);
     }
 
     private long persistBookWithDescriptionAndComicMetadata() {

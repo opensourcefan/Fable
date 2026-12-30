@@ -79,7 +79,6 @@ spring:
     hikari:
       pool-name: ${APP_NAME:Fable}HikariPool
       max-lifetime: 580000         # 9.6 minutes (avoid DB-side connection cuts)
-      connection-test-query: SELECT 1
       connection-timeout: 10000    # 10s to acquire a connection before timeout
       maximum-pool-size: 20        # Higher ceiling for virtual-thread bursts
       minimum-idle: 5              # Keep warm connections ready

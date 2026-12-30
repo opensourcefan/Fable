@@ -51,12 +51,15 @@ public class ReadingProgressService {
     // ==================== Methods from UserProgressService ====================
 
     public Map<Long, UserBookProgressEntity> fetchUserProgress(Long userId, Set<Long> bookIds) {
+        if (bookIds == null || bookIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
         return userBookProgressRepository.findByUserIdAndBookIdIn(userId, bookIds).stream()
                 .collect(Collectors.toMap(p -> p.getBook().getId(), p -> p));
     }
 
     public Map<Long, UserBookFileProgressEntity> fetchUserFileProgress(Long userId, Set<Long> bookIds) {
-        if (bookIds.isEmpty()) {
+        if (bookIds == null || bookIds.isEmpty()) {
             return Collections.emptyMap();
         }
 

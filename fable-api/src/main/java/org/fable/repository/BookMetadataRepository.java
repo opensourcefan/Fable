@@ -8,12 +8,22 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 
 public interface BookMetadataRepository extends JpaRepository<BookMetadataEntity, Long> {
 
     @Query("SELECT m FROM BookMetadataEntity m WHERE m.bookId IN :bookIds")
     List<BookMetadataEntity> getMetadataForBookIds(@Param("bookIds") List<Long> bookIds);
+
+    @Query("SELECT m.bookId, m.embeddingVector FROM BookMetadataEntity m WHERE m.bookId IN :bookIds")
+    List<Object[]> findEmbeddingVectorsByBookIds(@Param("bookIds") Collection<Long> bookIds);
+
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE BookMetadataEntity m SET m.embeddingVector = :embeddingVector, m.embeddingUpdatedAt = :updatedAt WHERE m.bookId = :bookId")
+    int updateEmbeddingVector(@Param("bookId") Long bookId,
+                              @Param("embeddingVector") String embeddingVector,
+                              @Param("updatedAt") Instant updatedAt);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional

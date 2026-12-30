@@ -56,6 +56,15 @@ class ReadingProgressServiceTest {
     }
 
     @Test
+    void fetchUserProgress_emptyBookIds_shouldReturnEmptyMap() {
+        Map<Long, UserBookProgressEntity> result =
+                readingProgressService.fetchUserProgress(1L, Collections.emptySet());
+
+        assertTrue(result.isEmpty());
+        verify(userBookProgressRepository, never()).findByUserIdAndBookIdIn(anyLong(), anySet());
+    }
+
+    @Test
     void fetchUserProgress_shouldReturnProgressMap() {
         Long userId = 1L;
         Set<Long> bookIds = Set.of(1L, 2L);

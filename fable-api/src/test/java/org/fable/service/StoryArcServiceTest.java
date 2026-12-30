@@ -9,6 +9,7 @@ import org.fable.model.dto.request.StoryArcBulkAddRequest;
 import org.fable.model.dto.request.StoryArcLayoutUpdateRequest;
 import org.fable.model.entity.StoryArcBookMappingEntity;
 import org.fable.model.entity.StoryArcEntity;
+import org.fable.repository.BookRepository;
 import org.fable.repository.StoryArcBookMappingRepository;
 import org.fable.repository.StoryArcRepository;
 import org.fable.service.book.BookService;
@@ -35,6 +36,8 @@ class StoryArcServiceTest {
     @Mock
     private StoryArcBookMappingRepository repository;
     @Mock
+    private BookRepository bookRepository;
+    @Mock
     private BookService bookService;
     @Mock
     private AuthenticationService authenticationService;
@@ -51,6 +54,10 @@ class StoryArcServiceTest {
         user = FableUser.builder().id(1L).build();
         lenient().when(authenticationService.getAuthenticatedUser()).thenReturn(user);
         lenient().when(libraryVisibilityService.getAccessibleLibraryIds(user)).thenReturn(Set.of(1L));
+        lenient().when(bookRepository.findBookIdsByIdInAndLibraryIdIn(anyCollection(), anyCollection())).thenAnswer(inv -> {
+            Collection<Long> ids = inv.getArgument(0);
+            return new HashSet<>(ids);
+        });
         lenient().when(bookService.getBooksByIds(anySet(), eq(false))).thenAnswer(inv -> {
             Set<Long> ids = inv.getArgument(0);
             return ids.stream().map(id -> Book.builder().id(id).build()).toList();
@@ -231,12 +238,11 @@ class StoryArcServiceTest {
         List<StoryArcBookMappingEntity> existing = Arrays.asList(existing1, existing2, otherUserBook);
 
         when(repository.findAllByStoryArcNameOrderByRowIndexAscColIndexAsc("Rebirth")).thenReturn(existing);
-        when(bookService.getBooksByIds(anySet(), eq(false))).thenAnswer(inv -> {
-            Set<Long> ids = inv.getArgument(0);
+        when(bookRepository.findBookIdsByIdInAndLibraryIdIn(anyCollection(), anyCollection())).thenAnswer(inv -> {
+            Collection<Long> ids = inv.getArgument(0);
             return ids.stream()
                     .filter(id -> id != 77L)
-                    .map(id -> Book.builder().id(id).build())
-                    .toList();
+                    .collect(java.util.stream.Collectors.toSet());
         });
 
         StoryArcLayoutUpdateRequest request = StoryArcLayoutUpdateRequest.builder()

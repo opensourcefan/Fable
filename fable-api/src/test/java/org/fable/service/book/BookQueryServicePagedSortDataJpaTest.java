@@ -12,6 +12,7 @@ import org.fable.model.entity.LibraryPathEntity;
 import org.fable.model.enums.BookFileType;
 import org.fable.FableApplication;
 import org.fable.config.BookmarkProperties;
+import org.fable.repository.BookMetadataRepository;
 import org.fable.repository.BookRepository;
 import org.fable.service.restriction.ContentRestrictionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,6 +69,9 @@ public class BookQueryServicePagedSortDataJpaTest {
     @Autowired
     private BookRepository bookRepository;
 
+    @Autowired
+    private BookMetadataRepository bookMetadataRepository;
+
     private BookQueryService service;
 
     @BeforeEach
@@ -92,6 +96,7 @@ public class BookQueryServicePagedSortDataJpaTest {
 
         service = new BookQueryService(
                 bookRepository,
+                bookMetadataRepository,
                 bookMapperV2,
                 mock(ContentRestrictionService.class),
                 entityManager
