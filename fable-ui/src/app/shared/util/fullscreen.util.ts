@@ -6,6 +6,7 @@ import {
 
 type FullscreenDocument = Document & {
   webkitFullscreenElement?: Element | null;
+  webkitFullscreenEnabled?: boolean;
   webkitExitFullscreen?: () => Promise<void> | void;
 };
 
@@ -23,6 +24,24 @@ export function getFullscreenElement(doc: Document = document): Element | null {
 
 export function isAppFullscreen(doc: Document = document): boolean {
   return !!getFullscreenElement(doc);
+}
+
+/**
+ * Returns true when the browser supports the Fullscreen API on the document root.
+ * iOS Safari / iOS PWA on iPhone does not support element fullscreen and silently no-ops.
+ */
+export function isAppFullscreenSupported(doc: Document = document): boolean {
+  if (!doc?.documentElement) {
+    return false;
+  }
+  const d = doc as FullscreenDocument;
+  const el = doc.documentElement as FullscreenElement;
+  const hasMethod = typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function';
+  if (!hasMethod) {
+    return false;
+  }
+  const enabledFlag = doc.fullscreenEnabled ?? d.webkitFullscreenEnabled;
+  return enabledFlag !== false;
 }
 
 export function requestAppFullscreen(target: HTMLElement = document.documentElement): Promise<void> {

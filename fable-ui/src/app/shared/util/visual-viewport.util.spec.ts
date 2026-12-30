@@ -71,6 +71,19 @@ describe('visual-viewport.util', () => {
     });
   });
 
+  it('back-to-back synchronous resetBrowserPageZoom calls still restore scalable viewport meta', () => {
+    installMeta(DEFAULT_VIEWPORT_CONTENT);
+    resetBrowserPageZoom();
+    resetBrowserPageZoom();
+    expect(meta.content).toBe(READER_LOCKED_VIEWPORT_CONTENT);
+    return new Promise<void>(resolve => {
+      requestAnimationFrame(() => {
+        expect(meta.content).toBe(DEFAULT_VIEWPORT_CONTENT);
+        resolve();
+      });
+    });
+  });
+
   it('locks reader browser zoom only for touch non-phone layouts', () => {
     expect(shouldLockReaderBrowserZoom({isPhone: true, hasTouchInput: true})).toBe(false);
     expect(shouldLockReaderBrowserZoom({isPhone: false, hasTouchInput: false})).toBe(false);

@@ -222,7 +222,27 @@ p-progress-spinner svg,
 }
 
 .p-toast {
-  top: 4rem !important;
+  top: calc(4rem + env(safe-area-inset-top, 0px)) !important;
+}
+
+@media (max-width: 767px) {
+  .p-toast {
+    left: 0.75rem !important;
+    right: 0.75rem !important;
+    width: auto !important;
+    max-width: calc(100vw - 1.5rem) !important;
+  }
+}
+
+body.layout-phone .p-toast {
+  left: 0.75rem !important;
+  right: 0.75rem !important;
+  width: auto !important;
+  max-width: calc(100vw - 1.5rem) !important;
+}
+
+body.header-bottom .p-toast {
+  top: calc(0.75rem + env(safe-area-inset-top, 0px)) !important;
 }
 
 /*
@@ -435,10 +455,20 @@ body.tooltip-suppressed .p-tooltip {
   display: none !important;
 }
 
-.p-dialog-mask {
-  @media (max-width: 768px) {
-    align-items: flex-start !important;
-    padding-top: 2rem;
+/* Prevent involuntary iOS Safari auto-zoom when focusing inputs < 16px in Phone Mode */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: max(16px, 1rem);
+  }
+}
+
+body.layout-phone {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  textarea,
+  select {
+    font-size: max(16px, 1rem);
   }
 }
 
@@ -452,14 +482,15 @@ body.tablet-nav-gestures:not(.layout-phone) {
 }
 
 // Global Tactile Press Feedback for Touch UX
-// Phone Mode and mouse-only desktop keep this scale + brightness language.
+// Uses individual `scale` property so it composes cleanly with `transform: translateX(-50%)`
+// on centered buttons (e.g. book-card .read-btn) without jumping sideways.
 button, a, .p-button, .p-link, [role="button"], .chapter-sort-item {
   -webkit-tap-highlight-color: transparent !important;
-  
-  &:active {
-    transform: scale(0.97);
+
+  &:active:not(:disabled):not(.p-disabled):not(.drag-handle):not(.sidebar-drag-handle) {
+    scale: 0.97;
     filter: brightness(0.9) saturate(1.1);
-    transition: transform 0.05s ease;
+    transition: scale 0.05s ease;
   }
 }
 
@@ -518,6 +549,7 @@ body.touch-digitizer {
 
     &:active:not(:disabled):not(.p-disabled) {
       /* Cancel global scale/brightness from the Phone/desktop fallback rule. */
+      scale: none;
       transform: none;
       filter: none;
       box-shadow:

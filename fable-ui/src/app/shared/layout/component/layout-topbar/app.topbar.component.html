@@ -300,7 +300,7 @@
       }
 
     <!-- Trigger Button -->
-    <div class="mobile-trigger">
+    <div class="mobile-trigger" #mobileOverflowTrigger>
       <p-button
         icon="pi pi-ellipsis-v"
         outlined
@@ -308,6 +308,17 @@
         (click)="mobileMenu.toggle($event)"
       />
       <p-popover #mobileMenu [dismissable]="true" styleClass="mobile-overflow-menu-popover" (onShow)="onMobileOverflowPopoverShow()" (onHide)="onMobileOverflowPopoverHide()">
+        <div class="mobile-overflow-header">
+          <span class="mobile-overflow-title">Menu</span>
+          <p-button
+            icon="pi pi-times"
+            [text]="true"
+            [rounded]="true"
+            size="small"
+            (click)="mobileMenu.hide()"
+            aria-label="Close">
+          </p-button>
+        </div>
         <ul class="mobile-menu-list">
           @if (userService.userState$ | async; as userState) {
             @if (userState.user?.permissions?.canAccessBookdrop || userState.user?.permissions?.admin) {
@@ -381,13 +392,24 @@
               </li>
             }
           }
+          @if (isFullscreenSupported) {
+            <li>
+              <button
+                class="mobile-menu-item"
+                (click)="toggleFullscreen(); mobileMenu.hide()"
+              >
+                <i [ngClass]="fullscreenIconClass"></i>
+                {{ isFullscreen ? t('exitFullscreen') : t('fullscreen') }}
+              </button>
+            </li>
+          }
           <li>
             <button
               class="mobile-menu-item"
-              (click)="toggleFullscreen(); mobileMenu.hide()"
+              (click)="openMobileThemePopover($event)"
             >
-              <i [ngClass]="fullscreenIconClass"></i>
-              {{ isFullscreen ? t('exitFullscreen') : t('fullscreen') }}
+              <i class="pi pi-palette topbar-icon"></i>
+              {{ t('theme') }}
             </button>
           </li>
           <li>
@@ -407,7 +429,7 @@
               <i class="pi pi-language topbar-icon"></i>
               {{ t('language') }}
             </button>
-            <p-menu #langMenuMobile [model]="langMenuItems" [popup]="true"/>
+            <p-menu #langMenuMobile [model]="langMenuItems" [popup]="true" appendTo="body"/>
           </li>
 
 
@@ -479,13 +501,15 @@
         </ul>
       </p-popover>
     </div>
-    <p-button
-      [icon]="isFullscreen ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
-      outlined
-      (click)="toggleFullscreen()"
-      [pTooltip]="fullscreenTooltip"
-      tooltipPosition="bottom"
-    />
+    @if (isFullscreenSupported) {
+      <p-button
+        [icon]="isFullscreen ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
+        outlined
+        (click)="toggleFullscreen()"
+        [pTooltip]="fullscreenTooltip"
+        tooltipPosition="bottom"
+      />
+    }
     <!-- Mobile Notifications Bell -->
     <div style="position: relative; display: inline-block;">
       <p-button

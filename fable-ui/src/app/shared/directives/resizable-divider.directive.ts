@@ -51,12 +51,16 @@ export class ResizableDividerDirective implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.target = this.el.nativeElement as HTMLElement;
 
-    // Restore saved width
+    // Restore saved width (clamped against narrow mobile viewports)
     if (this.storageKey) {
       const saved = localStorage.getItem(this.storageKey);
       if (saved) {
-        const w = parseInt(saved, 10);
-        if (!isNaN(w)) {
+        const parsed = parseInt(saved, 10);
+        if (!isNaN(parsed)) {
+          const maxAllowed = typeof window !== 'undefined' && window.innerWidth < 768
+            ? Math.min(this.maxWidth, Math.max(this.minWidth, window.innerWidth - 48))
+            : this.maxWidth;
+          const w = Math.min(maxAllowed, Math.max(this.minWidth, parsed));
           this.renderer.setStyle(this.target, 'width', w + 'px');
           if (this.cssVar) {
             document.documentElement.style.setProperty(this.cssVar, w + 'px');
@@ -197,7 +201,10 @@ export class ResizableDividerDirective implements OnInit, OnDestroy {
           const delta = this.blResizable === 'right'
             ? e.clientX - this.startX
             : this.startX - e.clientX;
-          const newWidth = Math.min(this.maxWidth, Math.max(this.minWidth, this.startWidth + delta));
+          const effectiveMax = typeof window !== 'undefined' && window.innerWidth < 768
+            ? Math.min(this.maxWidth, Math.max(this.minWidth, window.innerWidth - 48))
+            : this.maxWidth;
+          const newWidth = Math.min(effectiveMax, Math.max(this.minWidth, this.startWidth + delta));
           this.renderer.setStyle(this.target, 'width', newWidth + 'px');
           if (this.storageKey) {
             localStorage.setItem(this.storageKey, String(newWidth));

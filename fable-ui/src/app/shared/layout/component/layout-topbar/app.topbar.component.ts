@@ -52,6 +52,7 @@ import {
   toggleAppFullscreen,
   addFullscreenChangeListener,
   isAppFullscreen,
+  isAppFullscreenSupported,
   clearFullscreenTransientPointerUi
 } from '../../../util/fullscreen.util';
 import {GhostClickGuard, OVERLAY_GHOST_CLICK_MS} from '../../../util/overlay-dismiss.util';
@@ -101,6 +102,7 @@ export class AppTopBarComponent implements OnDestroy {
   @ViewChild('mobileSidebarPop') mobileSidebarPop: Popover | undefined;
   @ViewChild('mobileDirPop') mobileDirPop: Popover | undefined;
   @ViewChild('mobileMenu') mobileMenuPop: Popover | undefined;
+  @ViewChild('mobileOverflowTrigger') mobileOverflowTrigger: ElementRef<HTMLElement> | undefined;
   @ViewChild('notificationPopover') notificationPopover: Popover | undefined;
   @ViewChild('notificationPopoverMobile') notificationPopoverMobile: Popover | undefined;
   @ViewChild('themePopover') themePopover: Popover | undefined;
@@ -111,6 +113,7 @@ export class AppTopBarComponent implements OnDestroy {
   mobileSearchDismissableMask = false;
   private readonly mobileSearchGhostGuard = new GhostClickGuard();
   private mobileSearchMaskTimer: ReturnType<typeof setTimeout> | null = null;
+  private closingMobileSearchByBack = false;
   progressHighlight = false;
   completedTaskCount = 0;
   unreadFailureCount = 0;
@@ -140,6 +143,7 @@ export class AppTopBarComponent implements OnDestroy {
   writeProgress: WriteProgressPayload | null = null;
   isSidecarBackupRunning = false;
   isFullscreen = false;
+  readonly isFullscreenSupported = isAppFullscreenSupported();
   private removeFullscreenChangeListener: (() => void) | null = null;
 
   searchStatus: 'READY' | 'STARTING' | 'ERROR' = 'READY';
@@ -415,7 +419,6 @@ export class AppTopBarComponent implements OnDestroy {
       });
 
     this.removeFullscreenChangeListener = addFullscreenChangeListener(this.onFullscreenChange);
-    this.syncFullscreenState();
     this.attachMobileWriteDismissListeners();
   }
 
@@ -479,11 +482,13 @@ export class AppTopBarComponent implements OnDestroy {
   }
 
   openMobileSearch(): void {
+    this.closingMobileSearchByBack = false;
     this.armMobileSearchGhostGuard();
     this.mobileSearchVisible = true;
     if (!this.mobileSearchBackHandle) {
       this.mobileSearchBackHandle = this.mobileBackNavigation.register(() => {
-        this.mobileSearchVisible = false;
+        this.closingMobileSearchByBack = true;
+        this.closeMobileSearch(false);
       });
     }
     // Attempt focus in the same turn as the open tap (desktop touch OSK).
@@ -501,6 +506,10 @@ export class AppTopBarComponent implements OnDestroy {
   }
 
   onMobileSearchHide(): void {
+    if (this.closingMobileSearchByBack) {
+      this.closingMobileSearchByBack = false;
+      return;
+    }
     // Ghost click after open: PrimeNG already flipped visible=false — restore it.
     if (this.mobileSearchGhostGuard.shouldIgnore()) {
       this.mobileSearchVisible = true;
@@ -532,6 +541,14 @@ export class AppTopBarComponent implements OnDestroy {
     this.mobileBookSearcher?.focusInput();
   }
 
+  openMobileThemePopover(event: MouseEvent): void {
+    this.mobileMenuPop?.hide();
+    const target = this.mobileOverflowTrigger?.nativeElement ?? event.currentTarget;
+    setTimeout(() => {
+      this.themePopover?.show(event, target);
+    }, 0);
+  }
+
   toggleFullscreen(): void {
     void toggleAppFullscreen().finally(() => this.syncFullscreenState());
   }
@@ -547,10 +564,10 @@ export class AppTopBarComponent implements OnDestroy {
     }
 
     // Close on row-level selections, but keep open for inline action controls
-    // (including section headers that expand/collapse).
+    // (including section headers that expand/collapse and the language picker).
     const selectedRow = target.closest('.menu-item-container, .sidebar-bottom-btn');
     const inlineAction = target.closest(
-      '.entity-menu-button, .expand-icon, .plus-icon, .sidebar-heading-nav, .section-visibility-btn, .sidebar-reorder-btn, .reorder-row, .root-item-with-dropdown, .sidebar-drag-handle, .sidebar-order-btn, .section-reorder-toolbar, .reorder-done-btn, .row-order-actions, .section-order-actions'
+      '.entity-menu-button, .expand-icon, .plus-icon, .sidebar-lang-btn, .sidebar-heading-nav, .section-visibility-btn, .sidebar-reorder-btn, .reorder-row, .root-item-with-dropdown, .sidebar-drag-handle, .sidebar-order-btn, .section-reorder-toolbar, .reorder-done-btn, .row-order-actions, .section-order-actions'
     );
 
     if (selectedRow && !inlineAction) {
@@ -747,6 +764,8 @@ export class AppTopBarComponent implements OnDestroy {
   }
 
   switchLanguage(lang: string) {
+    this.mobileMenuPop?.hide();
+    this.mobileSidebarPop?.hide();
     if (lang === this.activeLang) return;
     this.translocoService.load(lang).subscribe(() => {
       this.translocoService.setActiveLang(lang);
@@ -1318,9 +1337,14 @@ export class AppTopBarComponent implements OnDestroy {
   };
 
   private syncFullscreenState(): void {
-    this.isFullscreen = isAppFullscreen();
+    const nextFullscreen = isAppFullscreen();
+    const changed = nextFullscreen !== this.isFullscreen;
+    this.isFullscreen = nextFullscreen;
     // Fullscreen enter/exit can leave capture / bl-resizing* stuck on desktop-touch.
-    clearFullscreenTransientPointerUi();
+    // Only reset transient pointer/zoom state on an actual fullscreen transition.
+    if (changed) {
+      clearFullscreenTransientPointerUi();
+    }
   }
 
   private get isMetadataFetchPaused(): boolean {

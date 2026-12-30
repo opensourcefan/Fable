@@ -216,9 +216,9 @@
     <div class="sidebar-bottom-actions">
 
       <!-- Language -->
-      <button class="sidebar-bottom-btn"
+      <button class="sidebar-bottom-btn sidebar-lang-btn"
               type="button"
-              (click)="langMenu.toggle($event)"
+              (click)="$event.stopPropagation(); langMenu.toggle($event)"
               pTooltip="Language"
               tooltipPosition="right">
         <span class="lang-abbr">{{ activeLang.toUpperCase().slice(0, 2) }}</span>

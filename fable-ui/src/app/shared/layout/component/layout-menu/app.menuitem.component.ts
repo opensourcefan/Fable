@@ -92,7 +92,7 @@ export class AppMenuitemComponent implements OnInit, OnDestroy {
   @Input() childIndex = -1;
   @Input() childCount = 0;
   @Input() onMoveChild?: (index: number, direction: 'up' | 'down') => void;
-  @ViewChild('linkRef') linkRef!: ElementRef<HTMLAnchorElement>;
+  @ViewChild('link') linkRef?: ElementRef<HTMLAnchorElement>;
 
   hovered = false;
   active = false;
@@ -408,6 +408,13 @@ export class AppMenuitemComponent implements OnInit, OnDestroy {
     }
 
     if (this.item.routerLink && !this.item.items && this.linkRef) {
+      const target = event?.target;
+      if (target instanceof Node && this.linkRef.nativeElement.contains(target)) {
+        return;
+      }
+      if (target instanceof Element && target.closest('.entity-menu-button, .interactive-entity-menu-button')) {
+        return;
+      }
       this.linkRef.nativeElement.click();
     }
   }

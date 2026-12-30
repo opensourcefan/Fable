@@ -5,6 +5,7 @@ import {
   clearFullscreenTransientPointerUi,
   getFullscreenElement,
   isAppFullscreen,
+  isAppFullscreenSupported,
   toggleAppFullscreen
 } from './fullscreen.util';
 
@@ -22,6 +23,26 @@ describe('fullscreen.util', () => {
 
     expect(getFullscreenElement(doc)).toBe(doc.webkitFullscreenElement);
     expect(isAppFullscreen(doc)).toBe(true);
+  });
+
+  it('isAppFullscreenSupported returns false when documentElement lacks fullscreen methods or API is disabled', () => {
+    const iphoneLikeDoc = {
+      documentElement: {},
+      fullscreenEnabled: false
+    } as unknown as Document;
+    expect(isAppFullscreenSupported(iphoneLikeDoc)).toBe(false);
+
+    const disabledDoc = {
+      documentElement: {requestFullscreen: vi.fn()},
+      fullscreenEnabled: false
+    } as unknown as Document;
+    expect(isAppFullscreenSupported(disabledDoc)).toBe(false);
+
+    const androidChromeDoc = {
+      documentElement: {requestFullscreen: vi.fn()},
+      fullscreenEnabled: true
+    } as unknown as Document;
+    expect(isAppFullscreenSupported(androidChromeDoc)).toBe(true);
   });
 
   it('clearFullscreenTransientPointerUi removes stuck resize body classes', () => {
