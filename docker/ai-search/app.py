@@ -196,43 +196,57 @@ def _cleanup_loop() -> None:
 # ---- Model Loading ----
 
 def _do_load() -> None:
-    """Background thread: loads the embedding model."""
+    """Background thread: loads the embedding model without holding _load_lock during I/O."""
     global _embedding_model, _loading, _load_error, _last_load_attempt_time
 
-    _last_load_attempt_time = time.time()
+    model_name = EMBEDDING_MODEL_NAME
+    reranking_enabled = RERANKING_ENABLED
+    reranker_name = RERANKER_MODEL_NAME
+    auto_cleanup = AUTO_CLEANUP_MODELS
 
-    if not EMBEDDING_MODEL_NAME:
+    with _load_lock:
+        _last_load_attempt_time = time.time()
+
+    if not model_name:
         logger.info("No EMBEDDING_MODEL specified. Skipping local model load.")
-        _loading = False
+        with _load_lock:
+            _loading = False
         return
 
-    logger.info("Embedding model load started for %s", EMBEDDING_MODEL_NAME)
-    with _load_lock:
-        try:
-            if AUTO_CLEANUP_MODELS:
-                hf_home = os.getenv("HF_HOME", "/models/hf")
-                hf_cache_dir = os.path.join(hf_home, "hub")
-                if os.path.exists(hf_cache_dir):
-                    target_folder = "models--" + EMBEDDING_MODEL_NAME.replace("/", "--")
-                    reranker_folder = None
-                    if RERANKING_ENABLED and RERANKER_MODEL_NAME:
-                        reranker_folder = "models--" + RERANKER_MODEL_NAME.replace("/", "--")
-                    
-                    for folder in os.listdir(hf_cache_dir):
-                        if folder.startswith("models--") and folder != target_folder and folder != reranker_folder:
-                            folder_path = os.path.join(hf_cache_dir, folder)
-                            logger.info("Removing unused HuggingFace model: %s", folder)
-                            try:
-                                shutil.rmtree(folder_path)
-                            except Exception as e:
-                                logger.error("Failed to remove unused model %s: %s", folder, e)
+    logger.info("Embedding model load started for %s", model_name)
+    loaded_model = None
+    load_error_msg = None
+    try:
+        if auto_cleanup:
+            hf_home = os.getenv("HF_HOME", "/models/hf")
+            hf_cache_dir = os.path.join(hf_home, "hub")
+            if os.path.exists(hf_cache_dir):
+                target_folder = "models--" + model_name.replace("/", "--")
+                reranker_folder = None
+                if reranking_enabled and reranker_name:
+                    reranker_folder = "models--" + reranker_name.replace("/", "--")
 
-            _embedding_model = SentenceTransformer(EMBEDDING_MODEL_NAME, trust_remote_code=True)
-            logger.info("Embedding model loaded successfully: %s", EMBEDDING_MODEL_NAME)
-        except Exception as exc:
-            _load_error = str(exc)
-            logger.error("Embedding model load failed: %s", exc)
-        finally:
+                for folder in os.listdir(hf_cache_dir):
+                    if folder.startswith("models--") and folder != target_folder and folder != reranker_folder:
+                        folder_path = os.path.join(hf_cache_dir, folder)
+                        logger.info("Removing unused HuggingFace model: %s", folder)
+                        try:
+                            shutil.rmtree(folder_path)
+                        except Exception as e:
+                            logger.error("Failed to remove unused model %s: %s", folder, e)
+
+        loaded_model = SentenceTransformer(model_name, trust_remote_code=True)
+        logger.info("Embedding model loaded successfully: %s", model_name)
+    except Exception as exc:
+        load_error_msg = str(exc)
+        logger.error("Embedding model load failed: %s", exc)
+    finally:
+        with _load_lock:
+            if loaded_model is not None:
+                _embedding_model = loaded_model
+                _load_error = None
+            elif load_error_msg is not None:
+                _load_error = load_error_msg
             _loading = False
 
 
@@ -288,23 +302,34 @@ def _start_llm_load_thread_locked() -> None:
 
 
 def _do_reranker_load() -> None:
-    """Background thread: loads the reranker model."""
+    """Background thread: loads the reranker model without holding _load_lock during I/O."""
     global _reranker_model, _reranker_loading, _reranker_load_error
 
-    if not RERANKING_ENABLED or not RERANKER_MODEL_NAME:
-        _reranker_loading = False
+    reranking_enabled = RERANKING_ENABLED
+    reranker_name = RERANKER_MODEL_NAME
+
+    if not reranking_enabled or not reranker_name:
+        with _load_lock:
+            _reranker_loading = False
         return
 
-    logger.info("Reranker model load started for %s", RERANKER_MODEL_NAME)
-    with _load_lock:
-        try:
-            from sentence_transformers import CrossEncoder
-            _reranker_model = CrossEncoder(RERANKER_MODEL_NAME, trust_remote_code=True)
-            logger.info("Reranker model loaded successfully: %s", RERANKER_MODEL_NAME)
-        except Exception as exc:
-            _reranker_load_error = str(exc)
-            logger.error("Reranker model load failed: %s", exc)
-        finally:
+    logger.info("Reranker model load started for %s", reranker_name)
+    loaded_reranker = None
+    reranker_err = None
+    try:
+        from sentence_transformers import CrossEncoder
+        loaded_reranker = CrossEncoder(reranker_name, trust_remote_code=True)
+        logger.info("Reranker model loaded successfully: %s", reranker_name)
+    except Exception as exc:
+        reranker_err = str(exc)
+        logger.error("Reranker model load failed: %s", exc)
+    finally:
+        with _load_lock:
+            if loaded_reranker is not None:
+                _reranker_model = loaded_reranker
+                _reranker_load_error = None
+            elif reranker_err is not None:
+                _reranker_load_error = reranker_err
             _reranker_loading = False
 
 
