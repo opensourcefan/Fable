@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -30,6 +31,11 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -37,6 +43,14 @@ import java.util.logging.Logger;
 @Component
 @AllArgsConstructor
 public class AudiobookMetadataExtractor implements FileMetadataExtractor {
+
+    static volatile int ffprobeTimeoutSeconds = 30;
+
+    private static final ScheduledExecutorService WATCHDOG_EXECUTOR = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "ffprobe-timeout-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final FfprobeService ffprobeService;
 
@@ -354,19 +368,41 @@ public class AudiobookMetadataExtractor implements FileMetadataExtractor {
             pb.redirectErrorStream(true);
 
             Process process = pb.start();
-            StringBuilder output = new StringBuilder();
-
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line);
-                }
+            try {
+                process.getOutputStream().close();
+            } catch (IOException ignored) {
             }
 
-            if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                log.warn("FFprobe chapter extraction timed out for {}", audioFile.getName());
-                return null;
+            int timeoutSeconds = ffprobeTimeoutSeconds;
+            AtomicBoolean timedOut = new AtomicBoolean(false);
+            ScheduledFuture<?> watchdog = WATCHDOG_EXECUTOR.schedule(() -> {
+                timedOut.set(true);
+                destroyProcessTreeForcibly(process);
+            }, timeoutSeconds, TimeUnit.SECONDS);
+
+            StringBuilder output = new StringBuilder();
+            try {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        output.append(line);
+                    }
+                } catch (IOException ioEx) {
+                    if (!timedOut.get()) {
+                        throw ioEx;
+                    }
+                }
+
+                if (timedOut.get() || !process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                    destroyProcessTreeForcibly(process);
+                    log.warn("FFprobe chapter extraction timed out for {}", audioFile.getName());
+                    return null;
+                }
+            } finally {
+                watchdog.cancel(false);
+                if (process.isAlive()) {
+                    destroyProcessTreeForcibly(process);
+                }
             }
             int exitCode = process.exitValue();
             if (exitCode != 0) {
@@ -483,5 +519,14 @@ public class AudiobookMetadataExtractor implements FileMetadataExtractor {
             log.warn("Failed to extract cover from audio file {}: {}", audioFile.getName(), e.getMessage());
             return null;
         }
+    }
+
+    private static void destroyProcessTreeForcibly(Process process) {
+        if (process == null) return;
+        try {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+        } catch (Exception ignored) {
+        }
+        process.destroyForcibly();
     }
 }

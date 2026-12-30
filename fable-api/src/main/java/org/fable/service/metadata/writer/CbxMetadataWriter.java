@@ -36,7 +36,11 @@ import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -56,6 +60,12 @@ public class CbxMetadataWriter implements MetadataWriter {
     /** Timeout for the rar binary availability check (seconds). */
     private static final int RAR_CHECK_TIMEOUT_SECONDS = 5;
     private static final int BUFFER_SIZE = 8192;
+
+    private static final ScheduledExecutorService WATCHDOG_EXECUTOR = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "cbx-rar-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
 
     // Cache JAXBContext for performance
     private static final JAXBContext JAXB_CONTEXT;
@@ -615,23 +625,40 @@ public class CbxMetadataWriter implements MetadataWriter {
         processBuilder.directory(extractDir.toFile());
         processBuilder.redirectErrorStream(true);
         Process process = processBuilder.start();
-        // Drain stdout/stderr so the process is never blocked on a full pipe buffer
-        try (InputStream ignored = process.getInputStream()) {
-            ignored.transferTo(OutputStream.nullOutputStream());
-        }
+        closeStdinQuietly(process);
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+        ScheduledFuture<?> watchdog = WATCHDOG_EXECUTOR.schedule(() -> {
+            timedOut.set(true);
+            destroyProcessTreeForcibly(process);
+        }, RAR_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
         int exitCode;
         try {
-            if (!process.waitFor(RAR_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
+            // Drain stdout/stderr so the process is never blocked on a full pipe buffer;
+            // watchdog guarantees transferTo() unblocks if the subprocess stalls.
+            try (InputStream ignored = process.getInputStream()) {
+                ignored.transferTo(OutputStream.nullOutputStream());
+            } catch (IOException ioEx) {
+                if (!timedOut.get()) {
+                    throw ioEx;
+                }
+            }
+            if (timedOut.get() || !process.waitFor(RAR_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                destroyProcessTreeForcibly(process);
                 log.warn("RAR process timed out after {} s for {}. Falling back to CBZ conversion.",
                         RAR_PROCESS_TIMEOUT_SECONDS, originalRar.getName());
                 return convertRarToZipArchive(originalRar, xmlContent);
             }
             exitCode = process.exitValue();
         } catch (InterruptedException e) {
-            process.destroyForcibly();
+            destroyProcessTreeForcibly(process);
             Thread.currentThread().interrupt();
             throw new IOException("RAR process interrupted for: " + originalRar.getName(), e);
+        } finally {
+            watchdog.cancel(false);
+            if (process.isAlive()) {
+                destroyProcessTreeForcibly(process);
+            }
         }
 
         if (exitCode == 0) {
@@ -874,15 +901,29 @@ public class CbxMetadataWriter implements MetadataWriter {
     }
 
     private boolean checkRarAvailability(String rarCommand) {
+        Process check = null;
+        ScheduledFuture<?> watchdog = null;
         try {
             String safeCommand = isExecutableSafe(rarCommand) ? rarCommand : "rar";
-            Process check = new ProcessBuilder(safeCommand, "--help").redirectErrorStream(true).start();
+            check = new ProcessBuilder(safeCommand, "--help").redirectErrorStream(true).start();
+            closeStdinQuietly(check);
+            AtomicBoolean timedOut = new AtomicBoolean(false);
+            Process procRef = check;
+            watchdog = WATCHDOG_EXECUTOR.schedule(() -> {
+                timedOut.set(true);
+                destroyProcessTreeForcibly(procRef);
+            }, RAR_CHECK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
             // Drain output so the process never blocks on a full pipe buffer
             try (InputStream ignored = check.getInputStream()) {
                 ignored.transferTo(OutputStream.nullOutputStream());
+            } catch (IOException ioEx) {
+                if (!timedOut.get()) {
+                    throw ioEx;
+                }
             }
-            if (!check.waitFor(RAR_CHECK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                check.destroyForcibly();
+            if (timedOut.get() || !check.waitFor(RAR_CHECK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                destroyProcessTreeForcibly(check);
                 log.warn("RAR availability check timed out after {} s — treating rar as unavailable.", RAR_CHECK_TIMEOUT_SECONDS);
                 return false;
             }
@@ -890,7 +931,30 @@ public class CbxMetadataWriter implements MetadataWriter {
         } catch (Exception ex) {
             log.warn("RAR binary check failed: {}", ex.getMessage());
             return false;
+        } finally {
+            if (watchdog != null) {
+                watchdog.cancel(false);
+            }
+            if (check != null && check.isAlive()) {
+                destroyProcessTreeForcibly(check);
+            }
         }
+    }
+
+    private static void closeStdinQuietly(Process process) {
+        try {
+            process.getOutputStream().close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void destroyProcessTreeForcibly(Process process) {
+        if (process == null) return;
+        try {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
+        } catch (Exception ignored) {
+        }
+        process.destroyForcibly();
     }
 
     private boolean isExecutableSafe(String command) {

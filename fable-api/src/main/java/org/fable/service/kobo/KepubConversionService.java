@@ -15,6 +15,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -26,6 +27,9 @@ public class KepubConversionService {
     private FileService fileService;
 
     private static final String KEPUBIFY_GITHUB_BASE_URL = "https://github.com/fable-app/fable-tools/raw/main/kepubify/";
+
+    private static final Executor KEPUBIFY_IO_EXECUTOR =
+            task -> Thread.ofVirtual().name("kepubify-io").start(task);
 
     /** Maximum time kepubify is allowed to run before the process is killed. */
     private static final long KEPUBIFY_TIMEOUT_MINUTES = 10;
@@ -174,28 +178,35 @@ public class KepubConversionService {
         log.info("Starting kepubify conversion for {} -> output dir: {}", epubFile.getAbsolutePath(), tempDir.getAbsolutePath());
 
         Process process = pb.start();
+        try {
+            process.getOutputStream().close();
+        } catch (IOException ignored) {
+        }
 
-        // Drain stdout and stderr concurrently to prevent pipe-buffer deadlock
+        // Drain stdout and stderr concurrently on virtual threads to prevent
+        // pipe-buffer deadlock and avoid ForkJoinPool.commonPool() starvation.
         CompletableFuture<String> outputFuture = CompletableFuture.supplyAsync(
-                () -> readProcessOutput(process.getInputStream()));
+                () -> readProcessOutput(process.getInputStream()), KEPUBIFY_IO_EXECUTOR);
         CompletableFuture<String> errorFuture = CompletableFuture.supplyAsync(
-                () -> readProcessOutput(process.getErrorStream()));
+                () -> readProcessOutput(process.getErrorStream()), KEPUBIFY_IO_EXECUTOR);
 
         try {
             if (!process.waitFor(KEPUBIFY_TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
                 throw new IOException("Kepubify conversion timed out after " + KEPUBIFY_TIMEOUT_MINUTES
                         + " minutes for: " + epubFile.getName());
             }
         } catch (InterruptedException e) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new IOException("Kepubify conversion interrupted for: " + epubFile.getName(), e);
         }
 
         int exitCode = process.exitValue();
-        String output = outputFuture.getNow("");
-        String error  = errorFuture.getNow("");
+        String output = awaitStreamOutput(outputFuture);
+        String error  = awaitStreamOutput(errorFuture);
         logProcessResults(exitCode, output, error);
 
         if (exitCode != 0) {
@@ -203,6 +214,17 @@ public class KepubConversionService {
         }
 
         return findOutputFile(tempDir);
+    }
+
+    private String awaitStreamOutput(CompletableFuture<String> future) {
+        try {
+            return future.get(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return future.getNow("");
+        } catch (Exception e) {
+            return future.getNow("");
+        }
     }
 
     private String readProcessOutput(InputStream inputStream) {
