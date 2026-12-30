@@ -201,13 +201,13 @@ class AppBookServiceFilterOptionsTest {
         AppFilterOptions result = service.getFilterOptions(null, null, 7L);
 
         assertNotNull(result);
-        verify(magicShelfBookService).getBooksByMagicShelfId(eq(userId), eq(7L), eq(0), anyInt());
+        verify(magicShelfBookService).getBookIdsByMagicShelfId(eq(userId), eq(7L), anyInt());
     }
 
     @Test
     void getFilterOptions_withMagicShelfId_serviceThrows_propagatesException() {
         mockAdminUser();
-        when(magicShelfBookService.getBooksByMagicShelfId(eq(userId), eq(7L), eq(0), anyInt()))
+        when(magicShelfBookService.getBookIdsByMagicShelfId(eq(userId), eq(7L), anyInt()))
                 .thenThrow(new RuntimeException("Magic shelf not found"));
 
         assertThrows(RuntimeException.class, () -> service.getFilterOptions(null, null, 7L));
@@ -257,9 +257,9 @@ class AppBookServiceFilterOptionsTest {
     }
 
     private void mockMagicShelfBooks(Long magicShelfId, List<Book> books) {
-        var page = new PageImpl<>(books, PageRequest.of(0, Math.max(books.size(), 1)), books.size());
-        when(magicShelfBookService.getBooksByMagicShelfId(eq(userId), eq(magicShelfId), eq(0), anyInt()))
-                .thenReturn(page);
+        List<Long> ids = books.stream().map(Book::getId).toList();
+        when(magicShelfBookService.getBookIdsByMagicShelfId(eq(userId), eq(magicShelfId), anyInt()))
+                .thenReturn(ids);
     }
 
     @SuppressWarnings("unchecked")

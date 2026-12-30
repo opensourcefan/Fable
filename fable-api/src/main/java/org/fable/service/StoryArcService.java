@@ -10,6 +10,7 @@ import org.fable.model.dto.request.StoryArcBulkAddRequest;
 import org.fable.model.dto.request.StoryArcLayoutUpdateRequest;
 import org.fable.model.entity.StoryArcBookMappingEntity;
 import org.fable.model.entity.StoryArcEntity;
+import org.fable.repository.BookRepository;
 import org.fable.repository.StoryArcBookMappingRepository;
 import org.fable.repository.StoryArcRepository;
 import org.fable.service.book.BookService;
@@ -31,6 +32,7 @@ public class StoryArcService {
 
     private final StoryArcRepository storyArcRepository;
     private final StoryArcBookMappingRepository repository;
+    private final BookRepository bookRepository;
     private final BookService bookService;
     private final AuthenticationService authenticationService;
     private final LibraryVisibilityService libraryVisibilityService;
@@ -575,8 +577,15 @@ public class StoryArcService {
         if (bookIds == null || bookIds.isEmpty()) {
             return List.of();
         }
-        return bookService.getBooksByIds(new HashSet<>(bookIds), false).stream()
-                .map(Book::getId)
+        FableUser user = authenticationService.getAuthenticatedUser();
+        Set<Long> libraryIds = libraryVisibilityService.getAccessibleLibraryIds(user);
+        if (libraryIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> accessibleIds = bookRepository.findBookIdsByIdInAndLibraryIdIn(new HashSet<>(bookIds), libraryIds);
+        return bookIds.stream()
+                .filter(accessibleIds::contains)
+                .distinct()
                 .toList();
     }
 

@@ -8,6 +8,7 @@ import jakarta.persistence.criteria.*;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -392,8 +393,11 @@ public class AppBookSpecification {
     public static Specification<BookEntity> withPublishedYear(int year) {
         return (root, query, cb) -> {
             Join<BookEntity, BookMetadataEntity> metadataJoin = root.join("metadata", JoinType.LEFT);
-            Expression<String> dateExpr = metadataJoin.get("publishedDate");
-            return cb.like(dateExpr, year + "%");
+            return cb.between(
+                    metadataJoin.get("publishedDate"),
+                    LocalDate.of(year, 1, 1),
+                    LocalDate.of(year, 12, 31)
+            );
         };
     }
 

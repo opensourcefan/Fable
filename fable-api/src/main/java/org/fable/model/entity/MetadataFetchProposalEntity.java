@@ -4,14 +4,18 @@ import org.fable.model.enums.FetchedMetadataProposalStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.hibernate.Hibernate;
 
 import java.time.Instant;
+import java.util.Objects;
 
 @Entity
 @Table(name = "metadata_fetch_proposals")
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
@@ -45,4 +49,17 @@ public class MetadataFetchProposalEntity {
     @Lob
     @Column(name = "metadata_json", columnDefinition = "JSON")
     private String metadataJson;
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
+        MetadataFetchProposalEntity that = (MetadataFetchProposalEntity) o;
+        return proposalId != null && Objects.equals(proposalId, that.proposalId);
+    }
+
+    @Override
+    public int hashCode() {
+        return Hibernate.getClass(this).hashCode();
+    }
 }

@@ -43,7 +43,7 @@
 - [ ] **`C04-03`** — Path Traversal (Arbitrary File Overwrite) in `EpubMetadataWriter` via Crafted OPF `full-path` and Cover `href` *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C05-01`** — Mutable `token` Instance Field on Singleton `KoboController` Leaks Cross-User Kobo Auth Tokens *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [ ] **`C05-05`** — Cross-User Data Corruption in `EmailRecipientV2Service` (`findAll()` & `count()` Unscoped by User) *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
-- [ ] **`C06-02`** — Lock Inversion Freeze in `docker/ai-search/app.py` Amplified by Uncached Double `/health` Calls on Every Library Page Load *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-02`** — Lock Inversion Freeze in `docker/ai-search/app.py` Amplified by Uncached Double `/health` Calls on Every Library Page Load *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [ ] **`C06-03`** — Path Traversal (`shutil.rmtree`) & Wrong Cache Directory in `docker/ai-search` Model Management *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [ ] **`C07-01`** — Cross-User Cache Leak on Soft Logout (`forceLogout`) in Paged Browser & Shelf State *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C09-02`** — PDF & Audiobook `ngOnDestroy()` Unconditionally Overwrite Saved Reading Progress with `0%` / `0:00` Before Initial Load Completes *([09-readers-and-media-players.md](09-readers-and-media-players.md))*
@@ -76,8 +76,8 @@
 - [ ] **`C06-06`** — Soft-Deleted, Staged, and Access-Revoked Books Leak Into AI Search Results and Inflate AI Stats *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [ ] **`C06-07`** — `docker/ai-search` MariaDB Pool Never Reconnects Stale/Dropped Connections After Idle Timeout or DB Restart *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [ ] **`C06-08`** — Concurrent `YOLO.predict()` Not Thread-Safe + Unsynchronized Reload Races in `docker/ai-panel/app.py` *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C07-03`** — Permanent Auth Refresh Deadlock on Cancelled Requests/Navigations + Duplicate Token Save & Transient Startup Wipe *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
-- [ ] **`C07-06`** — Severe `NgZone` Change-Detection Thrashing in `ResizableDividerDirective` and `ReadingSessionService` *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
+- [x] **`C07-03`** — Permanent Auth Refresh Deadlock on Cancelled Requests/Navigations + Duplicate Token Save & Transient Startup Wipe *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
+- [x] **`C07-06`** — Severe `NgZone` Change-Detection Thrashing in `ResizableDividerDirective` and `ReadingSessionService` *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [ ] **`C07-07`** — Unauthenticated Startup Fetch in `LibraryHealthService`, Unchecked 401 Refresh in `AuthInterceptorService`, and Leaked 30s Poller in `MetadataProgressService` *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C08-01`** — Stuck `WriteProgressService` Loading Banner on Book Deletion / Removal HTTP Failure *([08-browsers-staging-and-metadata-ui.md](08-browsers-staging-and-metadata-ui.md))*
 - [x] **`C08-03`** — Notebook Stuck Infinite Loading/Export Spinners & Permanently Dead Streams on HTTP Error *([08-browsers-staging-and-metadata-ui.md](08-browsers-staging-and-metadata-ui.md))*
@@ -111,10 +111,10 @@
 - [ ] **`C01-13`** — Magic Shelf Read IDOR, Non-Admin Public Shelf Escalation, and Cross-User Default Email Recipient Corruption *([01-backend-security-and-auth.md](01-backend-security-and-auth.md))*
 - [ ] **`C01-14`** — OIDC Group Sync (`ON_LOGIN`) Retains Stale Admin Privileges on Empty Group Match, Non-Atomic OIDC State Check, Refresh Race, and Broken Bearer-Only Logout *([01-backend-security-and-auth.md](01-backend-security-and-auth.md))*
 - [ ] **`C01-15`** — Missing `AiPanelDetectionEnabledInterceptor` Coverage on `/scan-missing` & Unprotected DuckDuckGo Cover Proxy *([01-backend-security-and-auth.md](01-backend-security-and-auth.md))*
-- [ ] **`C02-07`** — 100-query N+1 storm on every paged library grid load (`findAllGridSummaryByIds` omits `metadata.comicMetadata`) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
-- [ ] **`C02-08`** — Missing composite & lookup indexes on `book_file`, `book_embeddings`, `book_metadata`, `book`, and `metadata_fetch_proposals` *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
-- [ ] **`C02-09`** — Eager `@ManyToOne` / `@OneToOne` association cascade on `UserBookProgressEntity`, `UserBookFileProgressEntity`, `BookFileEntity`, and `FableUserEntity` causes hidden secondary `SELECT`s *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
-- [ ] **`C02-10`** — Severe over-fetching & N+1 storms in Magic Shelf, Story Arc, Library Rescan, and Embedding updates *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-07`** — 100-query N+1 storm on every paged library grid load (`findAllGridSummaryByIds` omits `metadata.comicMetadata`) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-08`** — Missing composite & lookup indexes on `book_file`, `book_embeddings`, `book_metadata`, `book`, and `metadata_fetch_proposals` *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-09`** — Eager `@ManyToOne` / `@OneToOne` association cascade on `UserBookProgressEntity`, `UserBookFileProgressEntity`, `BookFileEntity`, and `FableUserEntity` causes hidden secondary `SELECT`s *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-10`** — Severe over-fetching & N+1 storms in Magic Shelf, Story Arc, Library Rescan, and Embedding updates *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
 - [x] **`C03-12`** — `FileUploadService.uploadFile()` Silently Fails to Ingest Books into Unwatched Libraries *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [x] **`C03-13`** — `PendingDeletionPool` & `LibraryFileEventProcessor` Edge-Case Bugs (Wrong WS Payload, Null-Hash NPE, Supplementary Count, Drain Gap, Unstopped Thread) *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [ ] **`C03-14`** — Unbounded 7z/RAR Cover Memory Allocation & Early-Return Loop Bug in `CbxProcessor` *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
@@ -135,7 +135,7 @@
 - [ ] **`C06-14`** — Performance & Memory Bottlenecks: `LONGTEXT` Panel Stats Heap Load, Unused JSON Vector Transfers, Single-Chunk CPU Embedding, and Unbounded OCR Subprocess *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [x] **`C07-10`** — `TabletNavigationGesturesService` Permanently Breaks After Visiting Any Reader + `AppLayoutComponent` Leaks `router.events` *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C07-11`** — Four Permission Route Guards Redirect Authorized Users to `/dashboard` on Cold Reload / Deep Link *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
-- [ ] **`C07-13`** — Expensive Template Getters & Unfiltered `router.events` in Sidebar/Topbar + Continuous 5s AI Status Polling *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
+- [x] **`C07-13`** — Expensive Template Getters & Unfiltered `router.events` in Sidebar/Topbar + Continuous 5s AI Status Polling *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [ ] **`C08-08`** — Unbounded Multiplied 5-Second `/api/v1/ai-search/status` Polling Across `BookSearcher` and Detached `BookBrowser` Instances *([08-browsers-staging-and-metadata-ui.md](08-browsers-staging-and-metadata-ui.md))*
 - [ ] **`C08-09`** — 11+ Redundant Duplicate HTTP Requests Across Stats, Bookdrop, Audit Logs, and Story Arcs *([08-browsers-staging-and-metadata-ui.md](08-browsers-staging-and-metadata-ui.md))*
 - [x] **`C08-10`** — `JSON.parse(magicShelf.filterJson)` Invoked Once Per Book Inside `.filter()` Loop *([08-browsers-staging-and-metadata-ui.md](08-browsers-staging-and-metadata-ui.md))*
@@ -149,7 +149,7 @@
 - [x] **`C09-17`** — Audiobook Cover Fallback Typo (`/audiobook/` vs `/audiobooks/`), Pre-Play Seek Bugs, Uncancelled Track-Switch Timers & Ignored `bookType` *([09-readers-and-media-players.md](09-readers-and-media-players.md))*
 - [x] **`C10-06`** — 7 Missing English i18n Keys Render Raw Key Strings to Users (Including 5 Broken `|| 'fallback'` Guards) *([10-mobile-responsive-and-i18n.md](10-mobile-responsive-and-i18n.md))*
 - [x] **`C10-07`** — Tablet Popover Geometry (`mobile-sidebar-popover`, `mobile-right-sidebar-popover`, `dir-mobile-panel-popover`) Breaks at `992px–1024px` & Forced Tablet Mode + Invalid Global `::ng-deep` *([10-mobile-responsive-and-i18n.md](10-mobile-responsive-and-i18n.md))*
-- [ ] **`C10-09`** — `AppTopBarComponent` Document `touchstart`/`click`/`keydown.enter` Listeners Dismiss Tablet Status Pills Before Tap Can Open Log & Trigger Full CD on Every Tap *([10-mobile-responsive-and-i18n.md](10-mobile-responsive-and-i18n.md))*
+- [x] **`C10-09`** — `AppTopBarComponent` Document `touchstart`/`click`/`keydown.enter` Listeners Dismiss Tablet Status Pills Before Tap Can Open Log & Trigger Full CD on Every Tap *([10-mobile-responsive-and-i18n.md](10-mobile-responsive-and-i18n.md))*
 - [ ] **`C10-10`** — Accessibility Blockers: Static `<html lang="en">` Across 19 Locales, 45+ Unlabeled Icon-Only Navigation/Toolbar Buttons, and Non-Semantic Filter Rows *([10-mobile-responsive-and-i18n.md](10-mobile-responsive-and-i18n.md))*
 - [ ] **`C10-11`** — `MobileUxService` Delays Initial `body.layout-*` Class Assignment by 150ms & Runs Global `resize` Listener Inside `NgZone` *([10-mobile-responsive-and-i18n.md](10-mobile-responsive-and-i18n.md))*
 - [ ] **`C11-14`** — Unbounded `task_history` Growth, Missing `cron_expression` Guard in `TaskCronService`, Uncancellable `O(N^2)` `BookRecommendationUpdaterTask`, and Redundant DB Lookup in `rescheduleTask()` *([11-infra-docker-ci-and-tasks.md](11-infra-docker-ci-and-tasks.md))*
@@ -160,7 +160,7 @@
 
 ### `P3` (7 items)
 
-- [ ] **`C02-15`** — Query correctness & JPA hygiene defects (soft-deleted book counts, `LIKE` on `LocalDate`, Lombok `@Data` on entity, duplicate stream build, legacy HikariCP test query) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
+- [x] **`C02-15`** — Query correctness & JPA hygiene defects (soft-deleted book counts, `LIKE` on `LocalDate`, Lombok `@Data` on entity, duplicate stream build, legacy HikariCP test query) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
 - [ ] **`C04-17`** — `TempFetchedMetadataCleanupTask` Deletes Live `IN_PROGRESS` Jobs On-Demand; `BookMetadataService.toggleFieldLocks` Allows Arbitrary Single-`Boolean` Reflection Setter Invocation *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-18`** — Minor Cleanup: Dead Stub Classes, `RanobeDbParser` `ERROR`-Level Info Logging, and `AudiobookMetadataWriter` Ignoring `narratorLocked` *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C06-15`** — Redundant `/health` Calls & Uncached Fallback Probing in `AiServiceHealthService` + Dead Code & Doc Drift *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*

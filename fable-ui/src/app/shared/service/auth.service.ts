@@ -1,7 +1,7 @@
 import {inject, Injectable, Injector, OnDestroy} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
 import {BehaviorSubject, firstValueFrom, Observable, tap, timer} from 'rxjs';
-import {filter, take} from 'rxjs/operators';
+import {filter, finalize, shareReplay, take} from 'rxjs/operators';
 import {RxStompService} from '../websocket/rx-stomp.service';
 import {API_CONFIG} from '../../core/config/api-config';
 import {createRxStompConfig} from '../websocket/rx-stomp.config';
@@ -44,6 +44,7 @@ export class AuthService implements OnDestroy {
    */
   public isRefreshing = false;
   public readonly refreshTokenSubject = new BehaviorSubject<string | null>(null);
+  private refreshInFlight$: Observable<AuthTokenResponse> | null = null;
 
   /** Handle for the proactive refresh timer, cleared on logout / destroy. */
   private proactiveRefreshTimerId: ReturnType<typeof setTimeout> | null = null;
@@ -61,14 +62,22 @@ export class AuthService implements OnDestroy {
   }
 
   internalRefreshToken(): Observable<AuthTokenResponse> {
+    if (this.refreshInFlight$) {
+      return this.refreshInFlight$;
+    }
     const refreshToken = this.getInternalRefreshToken();
-    return this.http.post<AuthTokenResponse>(`${this.apiUrl}/refresh`, {refreshToken}).pipe(
+    this.refreshInFlight$ = this.http.post<AuthTokenResponse>(`${this.apiUrl}/refresh`, {refreshToken}).pipe(
       tap((response) => {
         if (response.accessToken && response.refreshToken) {
           this.saveInternalTokens(response);
         }
-      })
+      }),
+      finalize(() => {
+        this.refreshInFlight$ = null;
+      }),
+      shareReplay(1)
     );
+    return this.refreshInFlight$;
   }
 
   remoteLogin(): Observable<AuthTokenResponse> {
@@ -298,9 +307,12 @@ export class AuthService implements OnDestroy {
 
     this.isRefreshing = true;
     this.refreshTokenSubject.next(null);
-    this.internalRefreshToken().subscribe({
-      next: (response) => {
+    this.internalRefreshToken().pipe(
+      finalize(() => {
         this.isRefreshing = false;
+      })
+    ).subscribe({
+      next: (response) => {
         if (response.accessToken) {
           this.refreshTokenSubject.next(response.accessToken);
         }
@@ -308,7 +320,6 @@ export class AuthService implements OnDestroy {
         // will re-schedule the next proactive refresh automatically.
       },
       error: (err) => {
-        this.isRefreshing = false;
         console.warn('AuthService: Proactive token refresh failed:', err);
         if (isTransientNetworkError(err) && this.getInternalRefreshToken()) {
           this.cancelProactiveRefresh();

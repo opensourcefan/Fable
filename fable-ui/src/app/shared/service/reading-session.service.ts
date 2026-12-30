@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, NgZone } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { fromEvent, merge, Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
@@ -27,6 +27,7 @@ export interface ReadingSession {
 })
 export class ReadingSessionService {
   private readonly apiService = inject(ReadingSessionApiService);
+  private readonly ngZone = inject(NgZone);
 
   private currentSession: ReadingSession | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -46,18 +47,19 @@ export class ReadingSessionService {
   }
 
   private setupBrowserLifecycleListeners(): void {
-    window.addEventListener('beforeunload', () => {
-      if (this.currentSession) {
-        this.endSessionSync();
-      }
-    });
+    this.ngZone.runOutsideAngular(() => {
+      window.addEventListener('beforeunload', () => {
+        if (this.currentSession) {
+          this.endSessionSync();
+        }
+      });
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.currentSession) {
-        this.log('Tab hidden, pausing session');
-        this.hiddenAt = Date.now();
-        this.pauseIdleDetection();
-      } else if (!document.hidden && this.currentSession) {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && this.currentSession) {
+          this.log('Tab hidden, pausing session');
+          this.hiddenAt = Date.now();
+          this.pauseIdleDetection();
+        } else if (!document.hidden && this.currentSession) {
         if (this.hiddenAt && Date.now() - this.hiddenAt > this.IDLE_TIMEOUT_MS) {
           this.log('Tab was hidden too long, ending session');
           this.stopIdleDetection();
@@ -78,6 +80,7 @@ export class ReadingSessionService {
         }
         this.hiddenAt = null;
       }
+      });
     });
   }
 
@@ -313,21 +316,23 @@ export class ReadingSessionService {
   private startIdleDetection(): void {
     this.stopIdleDetection();
 
-    const activity$ = merge(
-      fromEvent(document, 'mousemove'),
-      fromEvent(document, 'mousedown'),
-      fromEvent(document, 'keypress'),
-      fromEvent(document, 'scroll'),
-      fromEvent(document, 'touchstart')
-    ).pipe(
-      debounceTime(this.ACTIVITY_DEBOUNCE_MS)
-    );
+    this.ngZone.runOutsideAngular(() => {
+      const activity$ = merge(
+        fromEvent(document, 'mousemove'),
+        fromEvent(document, 'mousedown'),
+        fromEvent(document, 'keypress'),
+        fromEvent(document, 'scroll'),
+        fromEvent(document, 'touchstart')
+      ).pipe(
+        debounceTime(this.ACTIVITY_DEBOUNCE_MS)
+      );
 
-    this.activitySubscription = activity$.subscribe(() => {
+      this.activitySubscription = activity$.subscribe(() => {
+        this.resetIdleTimer();
+      });
+
       this.resetIdleTimer();
     });
-
-    this.resetIdleTimer();
   }
 
   private pauseIdleDetection(): void {

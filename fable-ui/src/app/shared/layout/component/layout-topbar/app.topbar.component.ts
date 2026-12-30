@@ -1,7 +1,7 @@
 import {ToolbarConfigService, ToolbarItem} from './toolbar-config.service';
 import {ToolbarEditorComponent} from './toolbar-editor.component';
 import {AppSidebarComponent} from '../layout-sidebar/app.sidebar.component';
-import {Component, ElementRef, HostListener, OnDestroy, ViewChild, inject} from '@angular/core';
+import {Component, ElementRef, NgZone, OnDestroy, ViewChild, inject} from '@angular/core';
 import {MenuItem} from 'primeng/api';
 import {LayoutService} from '../layout-main/service/app.layout.service';
 import {NavigationStart, Router, RouterLink} from '@angular/router';
@@ -19,8 +19,8 @@ import {AuthService} from '../../../service/auth.service';
 import {UserService} from '../../../../features/settings/user-management/user.service';
 import {Popover} from 'primeng/popover';
 import {MetadataProgressService} from '../../../service/metadata-progress.service';
-import {filter, takeUntil, catchError} from 'rxjs/operators';
-import {Subject, Subscription, of, interval} from 'rxjs';
+import {filter, takeUntil, catchError, exhaustMap, startWith} from 'rxjs/operators';
+import {Subject, Subscription, of, interval, merge, fromEvent} from 'rxjs';
 import {
   MetadataBatchPhase,
   MetadataBatchProgressNotification
@@ -172,6 +172,8 @@ export class AppTopBarComponent implements OnDestroy {
   private metadataFetchLogBackHandle: MobileBackHandle | null = null;
   private mobileNotificationBackHandle: MobileBackHandle | null = null;
   private themePopoverBackHandle: MobileBackHandle | null = null;
+  private removeMobileWriteDismissListeners: (() => void)[] = [];
+  private ngZone = inject(NgZone);
 
   activeLang = '';
   langMenuItems: MenuItem[] = [];
@@ -415,9 +417,12 @@ export class AppTopBarComponent implements OnDestroy {
 
     this.removeFullscreenChangeListener = addFullscreenChangeListener(this.onFullscreenChange);
     this.syncFullscreenState();
+    this.attachMobileWriteDismissListeners();
   }
 
   ngOnDestroy(): void {
+    this.removeMobileWriteDismissListeners.forEach(fn => fn());
+    this.removeMobileWriteDismissListeners = [];
     this.removeFullscreenChangeListener?.();
     this.removeFullscreenChangeListener = null;
     this.mobileSidebarBackHandle?.release(false);
@@ -457,19 +462,27 @@ export class AppTopBarComponent implements OnDestroy {
 
   private startAiStatusPolling(): void {
     if (this.pollingSub) return;
-    
-    const fetchStatus = () => {
-      this.appSettingsService.getAiSearchServiceStatus().pipe(
-        catchError(() => of({ status: 'ERROR' }))
-      ).subscribe((res) => {
-        if (res && res.status) {
-          this.searchStatus = res.status as 'READY' | 'STARTING' | 'ERROR';
-        }
-      });
-    };
-    
-    fetchStatus();
-    this.pollingSub = interval(5000).subscribe(() => fetchStatus());
+
+    const visibilityResume$ = typeof document !== 'undefined'
+      ? fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden))
+      : of(null).pipe(filter(() => false));
+
+    this.pollingSub = merge(
+      interval(5000).pipe(startWith(0)),
+      visibilityResume$
+    ).pipe(
+      filter(() => typeof document === 'undefined' || !document.hidden),
+      exhaustMap(() =>
+        this.appSettingsService.getAiSearchServiceStatus().pipe(
+          catchError(() => of({ status: 'ERROR' }))
+        )
+      ),
+      takeUntil(this.destroy$)
+    ).subscribe((res) => {
+      if (res && res.status) {
+        this.searchStatus = res.status as 'READY' | 'STARTING' | 'ERROR';
+      }
+    });
   }
 
   private stopAiStatusPolling(): void {
@@ -1015,25 +1028,46 @@ export class AppTopBarComponent implements OnDestroy {
       || this.metadataFetchProgress?.taskStatus === TaskStatus.CANCELLED);
   }
 
-  @HostListener('document:click')
-  onDocumentClick(): void {
-    if (this.mobileUx.isMobileOrTablet) {
-      this.dismissMobileWriteIndicator();
+  private attachMobileWriteDismissListeners(): void {
+    if (typeof document === 'undefined') {
+      return;
     }
-  }
 
-  @HostListener('document:touchstart')
-  onDocumentTouchStart(): void {
-    if (this.mobileUx.isMobileOrTablet) {
-      this.dismissMobileWriteIndicator();
-    }
-  }
+    const handleInteraction = (event: Event): void => {
+      if (!this.mobileUx.isMobileOrTablet) {
+        return;
+      }
+      const hasTerminalWrite = this.writeProgress?.status === 'COMPLETED' || this.writeProgress?.status === 'FAILED';
+      const hasTerminalFetch = this.metadataFetchProgress?.taskStatus === TaskStatus.COMPLETED
+        || this.metadataFetchProgress?.taskStatus === TaskStatus.FAILED
+        || this.metadataFetchProgress?.taskStatus === TaskStatus.CANCELLED;
+      if (!hasTerminalWrite && !hasTerminalFetch) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('.topbar-metadata-fetch-status')) {
+        return;
+      }
+      this.ngZone.run(() => this.dismissMobileWriteIndicator());
+    };
 
-  @HostListener('document:keydown.enter')
-  onDocumentEnter(): void {
-    if (this.mobileUx.isMobileOrTablet) {
-      this.dismissMobileWriteIndicator();
-    }
+    const handleKeydown = (event: KeyboardEvent): void => {
+      if (event.key === 'Enter') {
+        handleInteraction(event);
+      }
+    };
+
+    this.ngZone.runOutsideAngular(() => {
+      document.addEventListener('click', handleInteraction, { passive: true });
+      document.addEventListener('touchstart', handleInteraction, { passive: true });
+      document.addEventListener('keydown', handleKeydown, { passive: true });
+    });
+
+    this.removeMobileWriteDismissListeners.push(
+      () => document.removeEventListener('click', handleInteraction),
+      () => document.removeEventListener('touchstart', handleInteraction),
+      () => document.removeEventListener('keydown', handleKeydown)
+    );
   }
 
   dismissMobileWriteIndicator(): void {

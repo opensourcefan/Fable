@@ -14,10 +14,20 @@ import java.util.Optional;
 @Repository
 public interface UserBookFileProgressRepository extends JpaRepository<UserBookFileProgressEntity, Long> {
 
-    Optional<UserBookFileProgressEntity> findByUserIdAndBookFileId(Long userId, Long bookFileId);
+    @Query("""
+        SELECT ubfp FROM UserBookFileProgressEntity ubfp
+        JOIN FETCH ubfp.bookFile
+        WHERE ubfp.user.id = :userId
+          AND ubfp.bookFile.id = :bookFileId
+    """)
+    Optional<UserBookFileProgressEntity> findByUserIdAndBookFileId(
+            @Param("userId") Long userId,
+            @Param("bookFileId") Long bookFileId
+    );
 
     @Query("""
         SELECT ubfp FROM UserBookFileProgressEntity ubfp
+        JOIN FETCH ubfp.bookFile
         WHERE ubfp.user.id = :userId
           AND ubfp.bookFile.book.id = :bookId
     """)
@@ -28,6 +38,7 @@ public interface UserBookFileProgressRepository extends JpaRepository<UserBookFi
 
     @Query("""
         SELECT ubfp FROM UserBookFileProgressEntity ubfp
+        JOIN FETCH ubfp.bookFile
         WHERE ubfp.user.id = :userId
           AND ubfp.bookFile.book.id = :bookId
         ORDER BY ubfp.lastReadTime DESC
@@ -40,6 +51,7 @@ public interface UserBookFileProgressRepository extends JpaRepository<UserBookFi
 
     @Query("""
         SELECT ubfp FROM UserBookFileProgressEntity ubfp
+        JOIN FETCH ubfp.bookFile
         WHERE ubfp.user.id = :userId
           AND ubfp.bookFile.book.id = :bookId
           AND ubfp.bookFile.bookType = org.fable.model.enums.BookFileType.AUDIOBOOK
@@ -53,6 +65,7 @@ public interface UserBookFileProgressRepository extends JpaRepository<UserBookFi
 
     @Query("""
         SELECT ubfp FROM UserBookFileProgressEntity ubfp
+        JOIN FETCH ubfp.bookFile
         WHERE ubfp.user.id = :userId
           AND ubfp.bookFile.book.id IN :bookIds
     """)

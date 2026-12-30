@@ -270,13 +270,6 @@ public class BookService {
         }
 
         List<org.fable.repository.projection.AiSearchBookStatusProjection> statuses = bookRepository.findBookIdsWithAiSearchEmbeddings(userId, bookIds);
-        Map<Long, String> embeddedBookModels = statuses.stream()
-                .collect(Collectors.toMap(
-                    org.fable.repository.projection.AiSearchBookStatusProjection::getBookId,
-                    org.fable.repository.projection.AiSearchBookStatusProjection::getEmbeddingModel,
-                    (v1, v2) -> v1 // In case of duplicates, keep the first
-                ));
-
         Map<Long, String> modelMap = statuses.stream()
                 .collect(Collectors.toMap(
                     org.fable.repository.projection.AiSearchBookStatusProjection::getBookId,
@@ -284,8 +277,8 @@ public class BookService {
                     (v1, v2) -> v1 // In case of duplicates, keep the first
                 ));
 
-        final String activeModel = (aiSearchHealthService != null && aiSearchHealthService.getStatus() != null)
-            ? aiSearchHealthService.getStatus().getEmbeddingModel()
+        final String activeModel = (!modelMap.isEmpty() && aiSearchHealthService != null)
+            ? aiSearchHealthService.getActiveEmbeddingModel()
             : null;
 
         for (Book book : books) {
@@ -324,8 +317,8 @@ public class BookService {
                     (v1, v2) -> v1 // In case of duplicates, keep the first
                 ));
 
-        final String activeModel = (aiSearchHealthService != null && aiSearchHealthService.getStatus() != null)
-            ? aiSearchHealthService.getStatus().getEmbeddingModel()
+        final String activeModel = (!embeddedBookModels.isEmpty() && aiSearchHealthService != null)
+            ? aiSearchHealthService.getActiveEmbeddingModel()
             : null;
 
         summaries.forEach(summary -> {

@@ -1,6 +1,6 @@
 import {HttpErrorResponse, HttpRequest} from '@angular/common/http';
 import {TestBed} from '@angular/core/testing';
-import {BehaviorSubject, throwError} from 'rxjs';
+import {BehaviorSubject, Subject, throwError} from 'rxjs';
 import {describe, expect, it, vi} from 'vitest';
 import {API_CONFIG} from '../config/api-config';
 import {AuthInterceptorService, isPublicAuthEndpoint} from './auth-interceptor.service';
@@ -66,5 +66,33 @@ describe('AuthInterceptorService refresh error handling', () => {
   it('calls forceLogout on 401 refresh rejection', () => {
     const {authServiceMock} = runWithRefreshError(new HttpErrorResponse({status: 401}));
     expect(authServiceMock.forceLogout).toHaveBeenCalledWith('session_expired');
+  });
+
+  it('releases isRefreshing lock when an in-flight 401 refresh request is cancelled/unsubscribed', () => {
+    const pendingRefresh$ = new Subject<never>();
+    const authServiceMock = {
+      getInternalAccessToken: vi.fn().mockReturnValue('expired-token'),
+      internalRefreshToken: vi.fn().mockReturnValue(pendingRefresh$.asObservable()),
+      saveInternalTokens: vi.fn(),
+      forceLogout: vi.fn(),
+      hasValidInternalAccessToken: vi.fn().mockReturnValue(false),
+      isRefreshing: false,
+      refreshTokenSubject: new BehaviorSubject<string | null>(null),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [{provide: AuthService, useValue: authServiceMock}],
+    });
+
+    const req = new HttpRequest('GET', `${API_CONFIG.BASE_URL}/api/v1/books`);
+    const sub = TestBed.runInInjectionContext(() =>
+      AuthInterceptorService(req, () => throwError(() => new HttpErrorResponse({status: 401}))).subscribe()
+    );
+
+    expect(authServiceMock.isRefreshing).toBe(true);
+    sub.unsubscribe();
+    expect(authServiceMock.isRefreshing).toBe(false);
+
+    TestBed.resetTestingModule();
   });
 });

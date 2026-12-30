@@ -10,21 +10,35 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 @RequiredArgsConstructor
 public class AiSearchHealthService {
 
+    static final int HEALTH_READ_TIMEOUT_MS = 5_000;
+    static final long STATUS_CACHE_TTL_MS = 15_000L;
+
+    private record CachedStatus(String baseUrl, String configuredModel, AiServiceStatus status, long expiresAtMs) {}
+
     private final AppProperties appProperties;
     private final AppSettingService appSettingService;
     private final AiServiceEndpointResolver aiServiceEndpointResolver;
     private final ObjectMapper objectMapper;
+    private final AtomicReference<CachedStatus> statusCache = new AtomicReference<>();
 
     public AiServiceStatus getStatus() {
-        boolean enabled = appSettingService.getAppSettings().isAiSearchEnabled();
+        return getStatus(false);
+    }
+
+    public AiServiceStatus getStatus(boolean forceRefresh) {
+        var settings = appSettingService.getAppSettings();
+        boolean enabled = settings.isAiSearchEnabled();
         String baseUrl = appProperties.getAiSearch().getBaseUrl();
 
         if (!enabled) {
+            statusCache.set(null);
             return AiServiceStatus.builder()
                     .enabled(false)
                     .serviceReachable(false)
@@ -37,14 +51,30 @@ public class AiSearchHealthService {
                     .build();
         }
 
+        String configuredModel = settings.getAiSearchSettings() != null
+                ? settings.getAiSearchSettings().getEmbeddingModel()
+                : appProperties.getAiSearch().getEmbeddingModel();
+        long now = System.currentTimeMillis();
+
+        if (!forceRefresh) {
+            CachedStatus cached = statusCache.get();
+            if (cached != null
+                    && now < cached.expiresAtMs()
+                    && Objects.equals(cached.baseUrl(), baseUrl)
+                    && Objects.equals(cached.configuredModel(), configuredModel)) {
+                return cached.status();
+            }
+        }
+
+        AiServiceStatus computed;
         try {
-            RestClient restClient = buildRestClient();
+            RestClient restClient = buildHealthRestClient();
 
             Map<String, Object> healthPayload = getForMap(restClient, baseUrl + "/health");
 
-            return mapHealthPayload(baseUrl, healthPayload);
+            computed = mapHealthPayload(baseUrl, healthPayload);
         } catch (Exception ex) {
-            return AiServiceStatus.builder()
+            computed = AiServiceStatus.builder()
                     .enabled(true)
                     .serviceReachable(false)
                     .status("UNAVAILABLE")
@@ -56,6 +86,28 @@ public class AiSearchHealthService {
                     .embeddingModel(null)
                     .build();
         }
+
+        statusCache.set(new CachedStatus(baseUrl, configuredModel, computed, System.currentTimeMillis() + STATUS_CACHE_TTL_MS));
+        return computed;
+    }
+
+    public String getActiveEmbeddingModel() {
+        var settings = appSettingService.getAppSettings();
+        if (!settings.isAiSearchEnabled()) {
+            return null;
+        }
+        AiServiceStatus status = getStatus(false);
+        if (status != null && status.getEmbeddingModel() != null) {
+            return status.getEmbeddingModel();
+        }
+        if (settings.getAiSearchSettings() != null && settings.getAiSearchSettings().getEmbeddingModel() != null) {
+            return settings.getAiSearchSettings().getEmbeddingModel();
+        }
+        return appProperties.getAiSearch().getEmbeddingModel();
+    }
+
+    public void invalidateCache() {
+        statusCache.set(null);
     }
 
     private AiServiceStatus mapHealthPayload(String baseUrl, Map<String, Object> healthPayload) {
@@ -175,14 +227,16 @@ public class AiSearchHealthService {
     }
 
     public Map<String, Object> triggerReload() {
+        invalidateCache();
         boolean enabled = appSettingService.getAppSettings().isAiSearchEnabled();
         if (!enabled) {
             return Map.of("triggered", false, "reason", "AI Search is disabled.");
         }
         try {
-            RestClient restClient = buildRestClient();
+            RestClient restClient = buildHealthRestClient();
             String baseUrl = appProperties.getAiSearch().getBaseUrl();
             Map<String, Object> result = postForMap(restClient, baseUrl + "/v1/reload", null);
+            invalidateCache();
             return result != null ? result : Map.of("triggered", false, "reason", "Empty response from AI Search service.");
         } catch (Exception ex) {
             return Map.of("triggered", false, "reason", "Could not reach AI Search service: " + ex.getMessage());
@@ -220,10 +274,13 @@ public class AiSearchHealthService {
         }
     }
 
-    private RestClient buildRestClient() {
+    RestClient buildHealthRestClient() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(appProperties.getAiSearch().getConnectTimeoutMs());
-        factory.setReadTimeout(appProperties.getAiSearch().getReadTimeoutMs());
+        int configuredReadTimeout = appProperties.getAiSearch().getReadTimeoutMs();
+        factory.setReadTimeout(configuredReadTimeout > 0
+                ? Math.min(configuredReadTimeout, HEALTH_READ_TIMEOUT_MS)
+                : HEALTH_READ_TIMEOUT_MS);
 
         RestClient.Builder builder = RestClient.builder().requestFactory(factory);
         String secret = appProperties.getAiSearch().getSharedSecret();

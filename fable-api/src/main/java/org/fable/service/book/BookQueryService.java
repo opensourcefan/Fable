@@ -27,6 +27,7 @@ import org.fable.model.entity.LibraryEntity;
 import org.fable.model.entity.UserBookProgressEntity;
 import org.fable.model.enums.BookFileType;
 import org.fable.model.enums.ReadStatus;
+import org.fable.repository.BookMetadataRepository;
 import org.fable.repository.BookRepository;
 import org.fable.service.restriction.ContentRestrictionService;
 import lombok.RequiredArgsConstructor;
@@ -72,6 +73,7 @@ public class BookQueryService {
     );
 
     private final BookRepository bookRepository;
+    private final BookMetadataRepository bookMetadataRepository;
     private final BookMapperV2 bookMapperV2;
     private final ContentRestrictionService contentRestrictionService;
     private final EntityManager entityManager;
@@ -539,14 +541,17 @@ public class BookQueryService {
 
     @Transactional
     public void compareAndSaveEmbeddings(Map<Long, String> embeddingJsonByBookId) {
-        List<BookEntity> books = bookRepository.findAllWithMetadataByIds(new HashSet<>(embeddingJsonByBookId.keySet()));
-        for (BookEntity book : books) {
-            String embeddingJson = embeddingJsonByBookId.get(book.getId());
-            if (embeddingJson != null && book.getMetadata() != null) {
-                if (!Objects.equals(book.getMetadata().getEmbeddingVector(), embeddingJson)) {
-                    book.getMetadata().setEmbeddingVector(embeddingJson);
-                    book.getMetadata().setEmbeddingUpdatedAt(java.time.Instant.now());
-                }
+        if (embeddingJsonByBookId == null || embeddingJsonByBookId.isEmpty()) {
+            return;
+        }
+        List<Object[]> existingRows = bookMetadataRepository.findEmbeddingVectorsByBookIds(embeddingJsonByBookId.keySet());
+        java.time.Instant now = java.time.Instant.now();
+        for (Object[] row : existingRows) {
+            Long bookId = ((Number) row[0]).longValue();
+            String existingVector = (String) row[1];
+            String embeddingJson = embeddingJsonByBookId.get(bookId);
+            if (embeddingJson != null && !Objects.equals(existingVector, embeddingJson)) {
+                bookMetadataRepository.updateEmbeddingVector(bookId, embeddingJson, now);
             }
         }
     }
