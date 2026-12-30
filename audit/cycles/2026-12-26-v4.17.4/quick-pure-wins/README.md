@@ -44,7 +44,7 @@
 - [ ] **`C05-01`** — Mutable `token` Instance Field on Singleton `KoboController` Leaks Cross-User Kobo Auth Tokens *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [ ] **`C05-05`** — Cross-User Data Corruption in `EmailRecipientV2Service` (`findAll()` & `count()` Unscoped by User) *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [x] **`C06-02`** — Lock Inversion Freeze in `docker/ai-search/app.py` Amplified by Uncached Double `/health` Calls on Every Library Page Load *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-03`** — Path Traversal (`shutil.rmtree`) & Wrong Cache Directory in `docker/ai-search` Model Management *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-03`** — Path Traversal (`shutil.rmtree`) & Wrong Cache Directory in `docker/ai-search` Model Management *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [ ] **`C07-01`** — Cross-User Cache Leak on Soft Logout (`forceLogout`) in Paged Browser & Shelf State *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C09-02`** — PDF & Audiobook `ngOnDestroy()` Unconditionally Overwrite Saved Reading Progress with `0%` / `0:00` Before Initial Load Completes *([09-readers-and-media-players.md](09-readers-and-media-players.md))*
 
@@ -71,11 +71,11 @@
 - [x] **`C05-10`** — Progress Scale Mismatch (`0..1` vs `0..100`) Corrupts `ReadingSessionService` Distributions, Listening Completion & Finish Funnel *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [x] **`C05-12`** — `KoboSettingsService.getCurrentUserSettings()` Performs DB Writes Inside `@Transactional(readOnly = true)` *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [ ] **`C05-13`** — Multi-Format Progress Overwrites Primary Format Progress & Missing Access/Ownership Validation in `ReadingProgressService` *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
-- [ ] **`C06-04`** — `AiSearchService` & `AiSearchHealthService` Silently Swallow All HTTP 4xx/5xx Errors from Python Sidecar *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-05`** — Scheduled `AI_SEARCH_EMBED_MARKED` Cron Fails with FK Violation (`user_id = -1`) & Multi-User Visibility Mismatch *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-06`** — Soft-Deleted, Staged, and Access-Revoked Books Leak Into AI Search Results and Inflate AI Stats *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-07`** — `docker/ai-search` MariaDB Pool Never Reconnects Stale/Dropped Connections After Idle Timeout or DB Restart *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-08`** — Concurrent `YOLO.predict()` Not Thread-Safe + Unsynchronized Reload Races in `docker/ai-panel/app.py` *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-04`** — `AiSearchService` & `AiSearchHealthService` Silently Swallow All HTTP 4xx/5xx Errors from Python Sidecar *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-05`** — Scheduled `AI_SEARCH_EMBED_MARKED` Cron Fails with FK Violation (`user_id = -1`) & Multi-User Visibility Mismatch *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-06`** — Soft-Deleted, Staged, and Access-Revoked Books Leak Into AI Search Results and Inflate AI Stats *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-07`** — `docker/ai-search` MariaDB Pool Never Reconnects Stale/Dropped Connections After Idle Timeout or DB Restart *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-08`** — Concurrent `YOLO.predict()` Not Thread-Safe + Unsynchronized Reload Races in `docker/ai-panel/app.py` *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [x] **`C07-03`** — Permanent Auth Refresh Deadlock on Cancelled Requests/Navigations + Duplicate Token Save & Transient Startup Wipe *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C07-06`** — Severe `NgZone` Change-Detection Thrashing in `ResizableDividerDirective` and `ReadingSessionService` *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C07-07`** — Unauthenticated Startup Fetch in `LibraryHealthService`, Unchecked 401 Refresh in `AuthInterceptorService`, and Leaked 30s Poller in `MetadataProgressService` *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
@@ -128,11 +128,11 @@
 - [x] **`C05-15`** — `CbxReaderService.sortNaturally()` Crashes on 10+ Digit Filenames & Retries 20x on Client Disconnect *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [x] **`C05-16`** — Missing HTTP Caching Headers on External Reader Images, Invalid `Expires` Header Format & Redundant DB/Disk Lookups *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [ ] **`C05-19`** — OPDS Feed Unescaped `<id>` XML Breakage, Full-Table `ORDER BY RAND()` on `/surprise`, Broken Pagination/Sorting & `size <= 0` HTTP 500 *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
-- [ ] **`C06-09`** — Broken Contextual Compression Index Bug Drops Matching Sentences and Always Keeps First N Sentences *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-10`** — Self-Reflection Retry Builds `strict_system_prompt` and Never Passes It to `synthesize()` *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-11`** — Useless Page-Number-Only Fallback in `AiPanelDetectionService` Doubles HTTP Traffic on Cover/Blank Pages and Doubles Timeout on Errors *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-12`** — CBX OCR Page-Number Attribution Permanently Stalls on First Textless Page (Typically Cover Page 1) *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
-- [ ] **`C06-14`** — Performance & Memory Bottlenecks: `LONGTEXT` Panel Stats Heap Load, Unused JSON Vector Transfers, Single-Chunk CPU Embedding, and Unbounded OCR Subprocess *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-09`** — Broken Contextual Compression Index Bug Drops Matching Sentences and Always Keeps First N Sentences *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-10`** — Self-Reflection Retry Builds `strict_system_prompt` and Never Passes It to `synthesize()` *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-11`** — Useless Page-Number-Only Fallback in `AiPanelDetectionService` Doubles HTTP Traffic on Cover/Blank Pages and Doubles Timeout on Errors *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-12`** — CBX OCR Page-Number Attribution Permanently Stalls on First Textless Page (Typically Cover Page 1) *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-14`** — Performance & Memory Bottlenecks: `LONGTEXT` Panel Stats Heap Load, Unused JSON Vector Transfers, Single-Chunk CPU Embedding, and Unbounded OCR Subprocess *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [x] **`C07-10`** — `TabletNavigationGesturesService` Permanently Breaks After Visiting Any Reader + `AppLayoutComponent` Leaks `router.events` *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C07-11`** — Four Permission Route Guards Redirect Authorized Users to `/dashboard` on Cold Reload / Deep Link *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C07-13`** — Expensive Template Getters & Unfiltered `router.events` in Sidebar/Topbar + Continuous 5s AI Status Polling *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
@@ -163,7 +163,7 @@
 - [x] **`C02-15`** — Query correctness & JPA hygiene defects (soft-deleted book counts, `LIKE` on `LocalDate`, Lombok `@Data` on entity, duplicate stream build, legacy HikariCP test query) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
 - [x] **`C04-17`** — `TempFetchedMetadataCleanupTask` Deletes Live `IN_PROGRESS` Jobs On-Demand; `BookMetadataService.toggleFieldLocks` Allows Arbitrary Single-`Boolean` Reflection Setter Invocation *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-18`** — Minor Cleanup: Dead Stub Classes, `RanobeDbParser` `ERROR`-Level Info Logging, and `AudiobookMetadataWriter` Ignoring `narratorLocked` *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
-- [ ] **`C06-15`** — Redundant `/health` Calls & Uncached Fallback Probing in `AiServiceHealthService` + Dead Code & Doc Drift *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
+- [x] **`C06-15`** — Redundant `/health` Calls & Uncached Fallback Probing in `AiServiceHealthService` + Dead Code & Doc Drift *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [ ] **`C07-14`** — Offline Probe Hits Non-Existent `/api/public/settings`, Uncached Canvas Cover Generation, Dead `SecurePipe`, and Pre-Auth ReadingSession Flush *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
 - [x] **`C08-20`** — Double Computation of `filteredSeries$` and `filteredAuthors$` (Missing `shareReplay(1)`) *([08-browsers-staging-and-metadata-ui.md](08-browsers-staging-and-metadata-ui.md))*
 - [ ] **`C11-15`** — Dependency Hygiene, Dead Configuration & Build Drift (`build.gradle`, `package.json`, `application.yaml`) *([11-infra-docker-ci-and-tasks.md](11-infra-docker-ci-and-tasks.md))*

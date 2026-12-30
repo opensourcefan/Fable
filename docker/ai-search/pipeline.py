@@ -238,6 +238,7 @@ def run_search_pipeline(
                 temperature=min(temperature, 0.05),  # Lower temperature for retry
                 chat_history=chat_history,
                 requested_count=parsed.requested_count,
+                system_prompt=strict_system_prompt,
             )
             if not retry_result.sentinel_triggered and retry_result.items:
                 synthesis_result = retry_result

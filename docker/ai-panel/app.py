@@ -42,7 +42,10 @@ MODEL_ID = _config.get("modelId", "")
 _model: YOLO | None = None
 _loading: bool = False
 _load_error: str | None = None
+_load_generation: int = 0
 _load_lock = threading.Lock()
+_hf_download_lock = threading.Lock()
+_predict_lock = threading.Lock()
 
 
 def _seed_model_if_available() -> bool:
@@ -62,55 +65,68 @@ def _seed_model_if_available() -> bool:
     return os.path.exists(MODEL_PATH)
 
 
-def _download_hf_model() -> str:
+def _download_hf_model(model_id: str) -> str:
     from huggingface_hub import hf_hub_download
-    logger.info("Downloading HF model: %s", MODEL_ID)
-    try:
-        hf_cache_dir = "/models/hf/hub"
-        if os.path.exists(hf_cache_dir):
-            target_folder = "models--" + MODEL_ID.replace("/", "--")
-            for folder in os.listdir(hf_cache_dir):
-                if folder.startswith("models--") and folder != target_folder:
-                    folder_path = os.path.join(hf_cache_dir, folder)
-                    logger.info("Removing unused HuggingFace model: %s", folder)
-                    try:
-                        shutil.rmtree(folder_path)
-                    except Exception as e:
-                        logger.error("Failed to remove unused model %s: %s", folder, e)
+    logger.info("Downloading HF model: %s", model_id)
+    with _hf_download_lock:
+        try:
+            hf_cache_dir = os.path.join(os.getenv("HF_HOME", "/models/hf"), "hub")
+            if os.path.exists(hf_cache_dir):
+                target_folder = "models--" + model_id.replace("/", "--")
+                for folder in os.listdir(hf_cache_dir):
+                    if folder.startswith("models--") and folder != target_folder:
+                        folder_path = os.path.join(hf_cache_dir, folder)
+                        logger.info("Removing unused HuggingFace model: %s", folder)
+                        try:
+                            shutil.rmtree(folder_path)
+                        except Exception as e:
+                            logger.error("Failed to remove unused model %s: %s", folder, e)
 
-        return hf_hub_download(repo_id=MODEL_ID, filename='best.pt')
-    except Exception as e:
-        logger.error("Failed to download HF model: %s", e)
-        raise e
+            return hf_hub_download(repo_id=model_id, filename='best.pt')
+        except Exception as e:
+            logger.error("Failed to download HF model: %s", e)
+            raise e
 
-def _do_load() -> None:
-    """Background thread: loads the YOLO model and updates global state."""
+def _do_load(generation: int, model_id: str) -> None:
+    """Background thread: loads the YOLO model and updates global state if still current."""
     global _model, _loading, _load_error
+    loaded_model: YOLO | None = None
+    load_exc: Exception | None = None
     try:
-        if MODEL_ID:
-            active_model_path = _download_hf_model()
+        if model_id:
+            active_model_path = _download_hf_model(model_id)
         else:
             if not _seed_model_if_available():
                 raise RuntimeError(f"Model file not found at {MODEL_PATH}")
             active_model_path = MODEL_PATH
 
         logger.info("Model load started from %s", active_model_path)
-        loaded = YOLO(active_model_path)
-        _model = loaded
+        loaded_model = YOLO(active_model_path)
         logger.info("Model loaded successfully from %s", active_model_path)
     except Exception as exc:
-        _load_error = str(exc)
+        load_exc = exc
         logger.error("Model load failed: %s", exc)
-    finally:
+
+    with _load_lock:
+        if generation != _load_generation:
+            logger.info("Discarding stale model load result (generation %d != current %d)", generation, _load_generation)
+            return
+        if load_exc is not None:
+            _load_error = str(load_exc)
+        else:
+            _model = loaded_model
         _loading = False
 
 
 def _start_load_thread_locked() -> None:
     """Start background load thread. Caller must hold _load_lock."""
-    global _loading, _load_error
+    global _loading, _load_error, _load_generation
+    _load_generation += 1
+    generation = _load_generation
+    model_id = MODEL_ID
     _loading = True
     _load_error = None
-    threading.Thread(target=_do_load, daemon=True).start()
+    threading.Thread(target=_do_load, args=(generation, model_id), daemon=True).start()
 
 
 def _ensure_loading() -> None:
@@ -142,8 +158,8 @@ def _load_model() -> YOLO:
 
 def _decode_image(b64: str) -> tuple[np.ndarray, int, int]:
     raw = base64.b64decode(b64)
-    image = Image.open(io.BytesIO(raw)).convert("RGB")
-    arr = np.array(image)
+    with Image.open(io.BytesIO(raw)) as img:
+        arr = np.array(img.convert("RGB"))
     height, width = arr.shape[:2]
     return arr, width, height
 
@@ -228,7 +244,7 @@ def reload_model() -> dict[str, Any]:
             return {"triggered": False, "reason": "Load already in progress."}
         if _model is not None:
             return {"triggered": False, "reason": "Model is already loaded and ready."}
-        model_available = os.path.exists(MODEL_PATH) or os.path.exists(MODEL_SEED_PATH)
+        model_available = bool(MODEL_ID) or os.path.exists(MODEL_PATH) or os.path.exists(MODEL_SEED_PATH)
         if not model_available:
             return {"triggered": False, "reason": f"No model file found at {MODEL_PATH}."}
         logger.info("Manual reload triggered via API.")
@@ -260,7 +276,8 @@ def panel_scan(payload: dict[str, Any]) -> dict[str, Any]:
 
         try:
             image_arr, img_width, img_height = _decode_image(image_b64)
-            results = model.predict(source=image_arr, conf=CONF_THRESHOLD, iou=IOU_THRESHOLD, verbose=False)
+            with _predict_lock:
+                results = model.predict(source=image_arr, conf=CONF_THRESHOLD, iou=IOU_THRESHOLD, verbose=False)
             panels: list[dict[str, Any]] = []
 
             if results and results[0].boxes is not None:
@@ -287,7 +304,8 @@ def panel_scan(payload: dict[str, Any]) -> dict[str, Any]:
                     )
 
             pages_out.append({"pageNumber": page_number, "panels": panels})
-        except Exception:
+        except Exception as exc:
+            logger.warning("Panel detection failed for page %s: %s", page_number, exc)
             pages_out.append({"pageNumber": page_number, "panels": []})
 
     return {

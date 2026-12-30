@@ -37,7 +37,7 @@
 | 2.4 | Delegates to `AiSearchService.search(query, bookIds, userId, chatHistory, localOnly)` | [`AiSearchController.java`](fable-api/src/main/java/org/fable/controller/AiSearchController.java:102) | `⏳ IN PROGRESS` |
 | 2.5 | `AiSearchService` reads current `AiSearchSettings` from database via `AppSettingService` | [`AiSearchService.java`](fable-api/src/main/java/org/fable/service/ai/AiSearchService.java:346) | `✅ COMPLETED` |
 | 2.6 | Assembles JSON payload with all config: `topK`, `displayTopK`, `similarityThreshold`, `maxTokens`, `temperature`, `matryoshkaDimensions`, `hybridSearchEnabled`, `rrfK`, `rerankingEnabled`, `rerankerModel`, `localOnly` | [`AiSearchService.java`](fable-api/src/main/java/org/fable/service/ai/AiSearchService.java:348) | `✅ COMPLETED` |
-| 2.7 | Uses search-specific `RestClient` with 2-minute read timeout (vs. 10-minute for embedding) | [`AiSearchService.java`](fable-api/src/main/java/org/fable/service/ai/AiSearchService.java:344) | `⏳ IN PROGRESS` |
+| 2.7 | Uses search-specific `RestClient` with 330-second read timeout (vs. 10-minute for embedding) | [`AiSearchService.java`](fable-api/src/main/java/org/fable/service/ai/AiSearchService.java:1384) | `⏳ IN PROGRESS` |
 | 2.8 | POSTs assembled payload to `http://fable-ai-search:8080/v1/search` | [`AiSearchService.java`](fable-api/src/main/java/org/fable/service/ai/AiSearchService.java:368) | `⏳ IN PROGRESS` |
 | 2.9 | On connection failure: returns error map with `error` field and empty results | [`AiSearchService.java`](fable-api/src/main/java/org/fable/service/ai/AiSearchService.java:370) | `⚠️ FAILED` |
 

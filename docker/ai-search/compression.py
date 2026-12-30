@@ -54,27 +54,27 @@ def compress_chunks(
             compressed.append(chunk)
             continue
 
-        # Score each sentence by keyword overlap
+        # Score each sentence by keyword overlap, retaining original index
         scored = []
-        for sentence in sentences:
+        for idx, sentence in enumerate(sentences):
             sentence_lower = sentence.lower()
             score = sum(1 for kw in query_keywords if kw in sentence_lower)
-            scored.append((sentence, score))
+            scored.append((idx, sentence, score))
 
         # Sort by score descending
-        scored.sort(key=lambda x: x[1], reverse=True)
+        scored.sort(key=lambda x: x[2], reverse=True)
 
         # Keep top sentences based on compression ratio
         keep_count = max(min_sentences, int(len(sentences) * compression_ratio))
         keep_count = min(keep_count, len(sentences))
 
-        # Keep the top-scoring sentences, but preserve original order
+        # Keep the top-scoring sentences, preserving original order
         kept_indices = set()
-        for i, (_, score) in enumerate(scored):
+        for orig_idx, _, score in scored:
             if len(kept_indices) >= keep_count:
                 break
             if score > 0:
-                kept_indices.add(i)
+                kept_indices.add(orig_idx)
 
         # If no sentences matched, keep the first min_sentences
         if not kept_indices:
