@@ -114,3 +114,28 @@ def test_compress_chunks_preserves_metadata():
     assert result[0].similarity == 0.85
     assert result[0].bm25_score == 1.2
     assert result[0].rank == 1
+
+
+def test_compress_chunks_keeps_late_matching_sentences_instead_of_first_sentences():
+    chunks = [
+        _chunk(
+            1,
+            "Intro sentence one is unrelated boilerplate. "
+            "Intro sentence two talks about weather. "
+            "Intro sentence three mentions nothing useful. "
+            "Intro sentence four is filler text. "
+            "Target sentence five describes quantum warp propulsion. "
+            "Target sentence six explains warp engine mechanics.",
+        ),
+    ]
+    result = compress_chunks(
+        chunks,
+        query_text="quantum warp propulsion mechanics",
+        compression_ratio=0.35,
+        min_sentences=2,
+    )
+    assert len(result) == 1
+    assert "quantum warp propulsion" in result[0].text
+    assert "warp engine mechanics" in result[0].text
+    assert "unrelated boilerplate" not in result[0].text
+    assert "weather" not in result[0].text

@@ -39,5 +39,9 @@ public interface UserRepository extends JpaRepository<FableUserEntity, Long> {
     @Query("SELECT u FROM FableUserEntity u JOIN u.permissions p "
             + "WHERE p.permissionAccessBookdrop = true AND p.permissionAdmin = false")
     java.util.List<FableUserEntity> findNonAdminBookdropUsers();
+
+    @Query("SELECT u FROM FableUserEntity u JOIN u.permissions p "
+            + "WHERE p.permissionAdmin = true ORDER BY u.id ASC")
+    java.util.List<FableUserEntity> findAdminUsers();
 }
 

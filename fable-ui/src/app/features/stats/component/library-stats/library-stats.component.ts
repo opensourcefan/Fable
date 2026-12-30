@@ -65,7 +65,10 @@ export class LibraryStatsComponent implements OnInit, OnDestroy {
   private readonly storyArcService = inject(StoryArcService);
   private readonly urlHelper = inject(UrlHelperService);
 
-  storyArcs$: Observable<StoryArcSummary[]> = this.storyArcService.getStoryArcStats();
+  storyArcs$: Observable<StoryArcSummary[]> = this.storyArcService.getStoryArcStats().pipe(
+    catchError(() => of([])),
+    shareReplay(1)
+  );
   public readonly totalArcs$ = this.storyArcs$.pipe(map(arcs => arcs.length));
   public readonly completedArcsCount$ = this.storyArcs$.pipe(map(arcs => arcs.filter(a => a.bookCount > 0 && a.readBookCount === a.bookCount).length));
   public readonly totalArcBooks$ = this.storyArcs$.pipe(map(arcs => arcs.reduce((acc, a) => acc + a.bookCount, 0)));
@@ -93,7 +96,8 @@ export class LibraryStatsComponent implements OnInit, OnDestroy {
       console.error('Error loading books summary:', error);
       this.hasError = true;
       return of({totalBooks: 0, totalSizeKb: 0, totalAuthors: 0, totalSeries: 0, totalPublishers: 0});
-    })
+    }),
+    shareReplay(1)
   );
 
   public readonly totalBooks$ = this.booksSummary$.pipe(map(summary => summary.totalBooks));
@@ -136,17 +140,20 @@ export class LibraryStatsComponent implements OnInit, OnDestroy {
   public readonly totalAiStorage$ = this.librariesSummaryService.getFormattedAiStorage().pipe(catchError(() => of('0 B')));
 
   public readonly llmProfiles$ = this.appSettingsService.getAiLlmProfiles().pipe(
-    catchError(() => of([]))
+    catchError(() => of([])),
+    shareReplay(1)
   );
 
   public readonly embeddingModels$ = this.appSettingsService.getAiEmbeddingModels().pipe(
     map(res => res.models || []),
-    catchError(() => of([]))
+    catchError(() => of([])),
+    shareReplay(1)
   );
 
   public readonly llmModels$ = this.appSettingsService.getAiLlmModels().pipe(
     map(res => res.models || []),
-    catchError(() => of([]))
+    catchError(() => of([])),
+    shareReplay(1)
   );
 
   public readonly totalEmbeddingModelStorage$ = this.embeddingModels$.pipe(

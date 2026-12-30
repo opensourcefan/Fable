@@ -27,6 +27,7 @@ public class KoboThumbnailService {
         }
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, "image/jpeg")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=86400")
                 .body(image);
     }
 

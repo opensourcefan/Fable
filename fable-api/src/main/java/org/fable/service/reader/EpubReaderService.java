@@ -152,6 +152,33 @@ public class EpubReaderService {
         }
     }
 
+    public record ResolvedEpubFile(Path epubPath, String actualPath, String contentType, long fileSize, Charset encoding) {}
+
+    public ResolvedEpubFile resolveFile(Long bookId, String bookType, String filePath) throws IOException {
+        Path epubPath = getBookPath(bookId, bookType);
+        CachedEpubMetadata metadata = getCachedMetadata(epubPath);
+        metadata.touch();
+
+        String cleanPath = filePath.startsWith("/") ? filePath.substring(1) : filePath;
+        String normalizedPath = normalizePath(filePath, metadata.bookInfo.getRootPath());
+        String actualPath = (CONTAINER_PATH.equals(cleanPath) || cleanPath.equals(metadata.bookInfo.getContainerPath()))
+                ? cleanPath
+                : normalizedPath;
+
+        if (!isValidPath(actualPath, metadata)) {
+            throw new FileNotFoundException("File not found in EPUB: " + filePath);
+        }
+
+        EpubManifestItem item = metadata.manifestByHref.get(normalizedPath);
+        String contentType = item != null ? item.getMediaType() : guessContentType(filePath);
+        long fileSize = item != null ? item.getSize() : 0L;
+        return new ResolvedEpubFile(epubPath, actualPath, contentType, fileSize, metadata.successfulEncoding);
+    }
+
+    public void streamResolvedFile(ResolvedEpubFile resolved, OutputStream outputStream) throws IOException {
+        streamEntryFromZip(resolved.epubPath(), resolved.actualPath(), outputStream, resolved.encoding());
+    }
+
     public void streamFile(Long bookId, String filePath, OutputStream outputStream) throws IOException {
         streamFile(bookId, null, filePath, outputStream);
     }

@@ -1,5 +1,5 @@
 import {Component, ElementRef, HostListener, inject, OnDestroy, OnInit, ViewChild} from '@angular/core';
-import {BehaviorSubject, interval, of, Subscription} from 'rxjs';
+import {BehaviorSubject, of, Subscription} from 'rxjs';
 import {catchError, debounceTime, distinctUntilChanged, map, switchMap} from 'rxjs/operators';
 import {Book} from '../../model/book.model';
 import {FormsModule} from '@angular/forms';
@@ -15,6 +15,7 @@ import {InputIcon} from 'primeng/inputicon';
 import {TranslocoDirective, TranslocoService} from '@jsverse/transloco';
 import {AiSearchDialogService} from '../ai-search-dialog/ai-search-dialog.component';
 import {AppSettingsService} from '../../../../shared/service/app-settings.service';
+import {AiSearchStatusService} from '../../../../shared/service/ai-search-status.service';
 import {AiSearchScanProgressService} from '../../../../shared/service/ai-search-scan-progress.service';
 import {TooltipModule} from 'primeng/tooltip';
 import {
@@ -62,6 +63,7 @@ export class BookSearcherComponent implements OnInit, OnDestroy {
   private elRef = inject(ElementRef);
   private aiSearchDialogService = inject(AiSearchDialogService);
   private appSettingsService = inject(AppSettingsService);
+  private aiSearchStatusService = inject(AiSearchStatusService);
 
   aiSearchEnabled = false;
   searchStatus: 'READY' | 'STARTING' | 'ERROR' = 'READY';
@@ -130,19 +132,9 @@ export class BookSearcherComponent implements OnInit, OnDestroy {
 
   private startAiStatusPolling(): void {
     if (this.pollingSub) return;
-    
-    const fetchStatus = () => {
-      this.appSettingsService.getAiSearchServiceStatus().pipe(
-        catchError(() => of({ status: 'ERROR' }))
-      ).subscribe((res) => {
-        if (res && res.status) {
-          this.searchStatus = res.status as 'READY' | 'STARTING' | 'ERROR';
-        }
-      });
-    };
-    
-    fetchStatus();
-    this.pollingSub = interval(5000).subscribe(() => fetchStatus());
+    this.pollingSub = this.aiSearchStatusService.status$.subscribe(status => {
+      this.searchStatus = status;
+    });
   }
 
   private stopAiStatusPolling(): void {

@@ -213,4 +213,54 @@ describe('BookBrowserComponent metadata review refresh', () => {
     pruneSelectionsOutsideActiveStagingTab.call(componentLike);
     expect(deselectAll).toHaveBeenCalledOnce();
   });
+
+  it('allows opening and staying on the Staging Done tab even when completed count is zero', () => {
+    const deselectAll = vi.fn();
+    const syncStagingTriageModeQuery = vi.fn();
+    const rebuildStagingBookState = vi.fn();
+    const markForCheck = vi.fn();
+    const componentLike = {
+      metadataTaskService: {
+        getStagingTriage: () => of({
+          stagingCount: 2,
+          completedCount: 0,
+          reviewCount: 0,
+          stagingBookIds: [1, 2],
+          completedBookIds: [],
+          reviewBookIds: [],
+          reviewTasks: [],
+        }),
+      },
+      destroy$: new Subject<void>(),
+      entityType: EntityType.STAGING,
+      stagingTriageMode: 'staging' as 'staging' | 'completed' | 'review',
+      stagingInboxCount: 2,
+      stagingCompletedCount: 0,
+      pendingReviewCount: 0,
+      stagingInboxBookIds: new Set([1, 2]),
+      stagingCompletedBookIds: new Set<number>(),
+      pendingReviewBookIds: new Set<number>(),
+      pendingReviewTasks: [],
+      pendingReviewPrimaryTaskId: null,
+      lastStagingTriageSignature: '',
+      bookSelectionService: {deselectAll},
+      syncStagingTriageModeQuery,
+      rebuildStagingBookState,
+      cdr: {markForCheck},
+    };
+
+    const setStagingTriageMode = (BookBrowserComponent.prototype as unknown as {
+      setStagingTriageMode: (mode: 'staging' | 'completed' | 'review') => void;
+    }).setStagingTriageMode;
+    const refreshStagingTriage = (BookBrowserComponent.prototype as unknown as {
+      refreshStagingTriage: () => void;
+    }).refreshStagingTriage;
+
+    setStagingTriageMode.call(componentLike, 'completed');
+    expect(componentLike.stagingTriageMode).toBe('completed');
+    expect(syncStagingTriageModeQuery).toHaveBeenCalledWith('completed');
+
+    refreshStagingTriage.call(componentLike);
+    expect(componentLike.stagingTriageMode).toBe('completed');
+  });
 });

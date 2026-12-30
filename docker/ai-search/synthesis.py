@@ -58,6 +58,7 @@ def synthesize(
     temperature: float,
     chat_history: list[dict] | None = None,
     requested_count: int | None = None,
+    system_prompt: str | None = None,
 ) -> SynthesisResult:
     """Call the LLM and parse the structured response.
 
@@ -68,6 +69,8 @@ def synthesize(
         max_tokens: Max tokens for LLM generation.
         temperature: LLM temperature.
         chat_history: Optional previous turns.
+        requested_count: Optional requested item count for list queries.
+        system_prompt: Optional override system prompt (e.g., for self-reflection retry).
 
     Returns:
         SynthesisResult. If parsing fails, returns no_relevant_info=True so the caller
@@ -77,12 +80,16 @@ def synthesize(
         return SynthesisResult(no_relevant_info=True)
 
     context = build_context(query, chunks)
-    system_prompt = _SYSTEM_PROMPT_TEMPLATE.format(
-        requested_count=requested_count if requested_count is not None else "the requested number of"
+    effective_system_prompt = (
+        system_prompt
+        if system_prompt is not None
+        else _SYSTEM_PROMPT_TEMPLATE.format(
+            requested_count=requested_count if requested_count is not None else "the requested number of"
+        )
     )
 
     try:
-        raw = generate_fn(query.raw, context, max_tokens, temperature, chat_history, system_prompt)
+        raw = generate_fn(query.raw, context, max_tokens, temperature, chat_history, effective_system_prompt)
     except Exception as e:
         logger.error("LLM generation failed: %s", e)
         return SynthesisResult(no_relevant_info=True)

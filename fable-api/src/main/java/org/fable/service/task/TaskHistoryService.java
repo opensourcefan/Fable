@@ -7,6 +7,7 @@ import org.fable.model.dto.response.TasksHistoryResponse;
 import org.fable.model.enums.TaskType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -108,6 +109,21 @@ public class TaskHistoryService {
             taskHistoryRepository.save(task);
             log.error("Task failed: id={}", taskId);
         });
+    }
+
+    private static final int RETENTION_DAYS = 90;
+    private static final int KEEP_LATEST_PER_TYPE = 100;
+
+    @Scheduled(cron = "0 15 2 * * *")
+    @Transactional
+    public int pruneOldTaskHistory() {
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(RETENTION_DAYS);
+        int deleted = taskHistoryRepository.deleteOldCompletedTasks(cutoff, KEEP_LATEST_PER_TYPE);
+        if (deleted > 0) {
+            log.info("Pruned {} task history rows older than {} days (retaining latest {} per type)",
+                    deleted, RETENTION_DAYS, KEEP_LATEST_PER_TYPE);
+        }
+        return deleted;
     }
 
     @Transactional(readOnly = true)

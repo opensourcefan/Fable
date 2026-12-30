@@ -172,10 +172,13 @@
                   type="button"
                   class="topbar-item"
                   [class.topbar-item--notification-count]="shouldShowNotificationBadge"
+                  [class.topbar-item--notification-error]="shouldShowNotificationBadge && hasErrorNotifications"
                   (click)="notificationPopover.toggle($event)"
                   [attr.aria-label]="t('notificationAriaLabel')">
                   @if (shouldShowNotificationBadge) {
-                    <span class="notification-count-face">{{ notificationBadgeCount }}</span>
+                    <span
+                      class="notification-count-face"
+                      [class.notification-count-face--error]="hasErrorNotifications">{{ notificationBadgeCount }}</span>
                   } @else {
                     <i
                       class="pi"
@@ -494,7 +497,7 @@
         [attr.aria-label]="t('notificationAriaLabel')"
       />
       @if (shouldShowNotificationBadge) {
-        <span class="notification-badge" style="top: -0.3rem; right: -0.3rem;">{{ notificationBadgeCount }}</span>
+        <span class="notification-badge" style="top: -0.3rem; right: -0.3rem;" [class.notification-badge--error]="hasErrorNotifications">{{ notificationBadgeCount }}</span>
       }
     </div>
     <p-popover #notificationPopoverMobile [dismissable]="true" styleClass="mobile-notifications-popover" (onShow)="onNotificationPopoverShow()" (onHide)="onNotificationPopoverHide()">

@@ -48,7 +48,6 @@ export class StoryArcService {
   bulkAdd(request: StoryArcBulkAddRequest): Observable<void> {
     return this.http.post<void>(`${this.url}/bulk-add`, request).pipe(
       tap(() => {
-        this.reloadStoryArcs();
         this.sidebarBadgeRefresh.requestRefresh();
       })
     );
@@ -67,7 +66,6 @@ export class StoryArcService {
     return this.http.put<void>(`${this.url}/${encodeURIComponent(name)}/layout`, request).pipe(
       tap(() => {
         if (refreshCatalog) {
-          this.reloadStoryArcs();
           this.sidebarBadgeRefresh.requestRefresh();
         }
       })
@@ -77,7 +75,6 @@ export class StoryArcService {
   deleteStoryArc(name: string): Observable<void> {
     return this.http.delete<void>(`${this.url}/${encodeURIComponent(name)}`).pipe(
       tap(() => {
-        this.reloadStoryArcs();
         this.sidebarBadgeRefresh.requestRefresh();
       })
     );
@@ -87,7 +84,6 @@ export class StoryArcService {
     const params = { bookIds: bookIds.join(',') };
     return this.http.delete<void>(`${this.url}/${encodeURIComponent(name)}/books`, { params }).pipe(
       tap(() => {
-        this.reloadStoryArcs();
         this.sidebarBadgeRefresh.requestRefresh();
       })
     );

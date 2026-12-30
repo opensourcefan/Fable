@@ -1,10 +1,13 @@
 package org.fable.controller;
 
 import lombok.RequiredArgsConstructor;
+import org.fable.model.dto.FableUser;
 import org.fable.model.dto.ai.AiServiceStatus;
+import org.fable.model.enums.UserPermission;
 import org.fable.repository.BookRepository;
 import org.fable.service.ai.AiSearchHealthService;
 import org.fable.service.ai.AiSearchService;
+import org.fable.service.library.LibraryVisibilityService;
 import org.fable.config.security.service.AuthenticationService;
 import org.springframework.web.bind.annotation.*;
 import org.fable.service.appsettings.AppSettingService;
@@ -12,6 +15,7 @@ import org.fable.model.dto.settings.AiLlmProfile;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequiredArgsConstructor
@@ -23,6 +27,7 @@ public class AiSearchController {
     private final AuthenticationService authenticationService;
     private final BookRepository bookRepository;
     private final AppSettingService appSettingService;
+    private final LibraryVisibilityService libraryVisibilityService;
 
     @GetMapping("/status")
     public AiServiceStatus getStatus() {
@@ -94,8 +99,13 @@ public class AiSearchController {
                     .map(n -> ((Number) n).longValue())
                     .toList();
         }
-        // Always derive userId from the authenticated session — never trust the client body.
-        Long userId = authenticationService.getAuthenticatedUser().getId();
+        // Always derive userId and library visibility from the authenticated session — never trust the client body.
+        FableUser currentUser = authenticationService.getAuthenticatedUser();
+        Long userId = currentUser.getId();
+        Set<Long> allowedLibraryIds = libraryVisibilityService.getAccessibleLibraryIds(currentUser);
+        boolean includeStaged = currentUser.getPermissions() != null
+                && (currentUser.getPermissions().isAdmin()
+                || UserPermission.CAN_EDIT_METADATA.isGranted(currentUser.getPermissions()));
 
         @SuppressWarnings("unchecked")
         List<Map<String, String>> chatHistory = (List<Map<String, String>>) payload.get("chatHistory");
@@ -106,7 +116,7 @@ public class AiSearchController {
             throw new IllegalArgumentException("query is required.");
         }
 
-        return aiSearchService.search(query, bookIds, userId, chatHistory, localOnly);
+        return aiSearchService.search(query, bookIds, userId, chatHistory, localOnly, allowedLibraryIds, includeStaged);
     }
 
     @GetMapping("/book-embeddings/{bookId}")

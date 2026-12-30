@@ -54,6 +54,8 @@ def retrieve(
     required_phrases: list[str] | None = None,
     semantic_keywords: list[str] | None = None,
     is_index_request: bool = False,
+    allowed_library_ids: list[int] | None = None,
+    include_staged: bool = True,
 ) -> tuple[list[RetrievedChunk], int]:
     """Retrieve and rank candidate chunks for a query.
 
@@ -88,7 +90,13 @@ def retrieve(
         conn = get_db_connection_fn()
         cursor = conn.cursor(dictionary=True)
 
-        rows = _load_embedding_rows(cursor, user_id, book_ids)
+        rows = _load_embedding_rows(
+            cursor,
+            user_id,
+            book_ids,
+            allowed_library_ids=allowed_library_ids,
+            include_staged=include_staged,
+        )
         total_searched = len(rows)
         if not rows:
             return [], 0
@@ -325,34 +333,55 @@ def retrieve(
                 pass
 
 
-def _load_embedding_rows(cursor: Any, user_id: int, book_ids: list[int] | None) -> list[dict]:
-    """Load embedding metadata + vectors without chunk_text."""
+def _load_embedding_rows(
+    cursor: Any,
+    user_id: int,
+    book_ids: list[int] | None,
+    allowed_library_ids: list[int] | None = None,
+    include_staged: bool = True,
+) -> list[dict]:
+    """Load embedding metadata + vectors without chunk_text or redundant JSON blobs."""
+    if allowed_library_ids is not None and len(allowed_library_ids) == 0:
+        return []
+
     base_cols = """be.id, be.book_id, be.user_id, be.chunk_index,
                    be.embedding_vector, be.page_number, be.chapter_title,
                    b.title as book_title"""
     with_blob = base_cols.replace(
         "be.embedding_vector",
-        "be.embedding_vector, be.embedding_blob",
+        "CASE WHEN be.embedding_blob IS NULL THEN be.embedding_vector ELSE NULL END AS embedding_vector, be.embedding_blob",
     )
 
+    where_clauses = [
+        "be.user_id = %s",
+        "(bk.deleted IS NULL OR bk.deleted = 0)",
+    ]
+    params: list[Any] = [user_id]
+
+    if book_ids and len(book_ids) > 0:
+        placeholders = ",".join(["%s"] * len(book_ids))
+        where_clauses.append(f"be.book_id IN ({placeholders})")
+        params.extend(book_ids)
+
+    if allowed_library_ids is not None:
+        lib_placeholders = ",".join(["%s"] * len(allowed_library_ids))
+        where_clauses.append(f"bk.library_id IN ({lib_placeholders})")
+        params.extend(allowed_library_ids)
+
+    if not include_staged:
+        where_clauses.append("(bk.staged IS NULL OR bk.staged = 0)")
+
+    where_sql = " AND ".join(where_clauses)
+
     def _run(cols: str) -> list[dict]:
-        if book_ids and len(book_ids) > 0:
-            placeholders = ",".join(["%s"] * len(book_ids))
-            cursor.execute(
-                f"""SELECT {cols}
-                    FROM book_embeddings be
-                    JOIN book_metadata b ON b.book_id = be.book_id
-                    WHERE be.user_id = %s AND be.book_id IN ({placeholders})""",
-                [user_id] + list(book_ids),
-            )
-        else:
-            cursor.execute(
-                f"""SELECT {cols}
-                    FROM book_embeddings be
-                    JOIN book_metadata b ON b.book_id = be.book_id
-                    WHERE be.user_id = %s""",
-                (user_id,),
-            )
+        cursor.execute(
+            f"""SELECT {cols}
+                FROM book_embeddings be
+                JOIN book bk ON bk.id = be.book_id
+                JOIN book_metadata b ON b.book_id = be.book_id
+                WHERE {where_sql}""",
+            params,
+        )
         return cursor.fetchall() or []
 
     try:

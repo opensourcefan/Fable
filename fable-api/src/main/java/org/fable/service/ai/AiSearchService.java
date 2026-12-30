@@ -32,12 +32,15 @@ import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.Base64;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.text.BreakIterator;
 import java.io.File;
 import java.nio.file.Path;
@@ -435,11 +438,29 @@ public class AiSearchService {
     }
 
     public Map<String, Object> search(String query, List<Long> bookIds, Long userId, List<Map<String, String>> chatHistory, boolean localOnly) {
+        return search(query, bookIds, userId, chatHistory, localOnly, null, true);
+    }
+
+    public Map<String, Object> search(
+            String query,
+            List<Long> bookIds,
+            Long userId,
+            List<Map<String, String>> chatHistory,
+            boolean localOnly,
+            Set<Long> allowedLibraryIds,
+            boolean includeStaged) {
+        if (allowedLibraryIds != null && allowedLibraryIds.isEmpty()) {
+            Map<String, Object> emptyResult = new java.util.HashMap<>();
+            emptyResult.put("query", query);
+            emptyResult.put("results", List.of());
+            emptyResult.put("answer", null);
+            emptyResult.put("totalChunksSearched", 0);
+            return emptyResult;
+        }
+
         String baseUrl = appProperties.getAiSearch().getBaseUrl();
-        // Use a shorter read timeout for interactive search queries than for
-        // embedding jobs. A hung Python/Ollama search should fail in ~2 minutes
-        // instead of holding the browser connection open for the 10-minute
-        // embedding timeout, which is what caused the 14-minute UI hang.
+        // Use a shorter read timeout (330s) for interactive search queries than for
+        // the 10-minute embedding timeout so a hung Python/Ollama search fails cleanly.
         RestClient restClient = buildSearchRestClient();
 
         org.fable.model.dto.settings.AiSearchSettings settings = appSettingService.getAppSettings().getAiSearchSettings();
@@ -448,6 +469,10 @@ public class AiSearchService {
         payload.put("query", query);
         payload.put("bookIds", bookIds != null ? bookIds : List.of());
         payload.put("userId", userId);
+        if (allowedLibraryIds != null) {
+            payload.put("allowedLibraryIds", new ArrayList<>(allowedLibraryIds));
+        }
+        payload.put("includeStaged", includeStaged);
         payload.put("topK", settings.getTopK());
         payload.put("displayTopK", settings.getDisplayTopK());
         payload.put("similarityThreshold", settings.getSimilarityThreshold());
@@ -737,7 +762,9 @@ public class AiSearchService {
         RestClient restClient = buildRestClient();
         String ocrUrl = baseUrl + "/v1/ocr";
 
-        StringBuilder allText = new StringBuilder();
+        List<Map<String, Object>> chunkBatch = new ArrayList<>();
+        boolean isFirstBatch = true;
+        int totalChunksEmbedded = 0;
         int ocrFailures = 0;
         int MAX_OCR_FAILURES = 10;
 
@@ -769,8 +796,21 @@ public class AiSearchService {
                 String pageText = (String) ocrResult.getOrDefault("text", "");
 
                 if (pageText != null && !pageText.isBlank()) {
-                    allText.append("[Page ").append(pageNum).append("]\n");
-                    allText.append(pageText.trim()).append("\n\n");
+                    List<String> pageChunks = chunkText(pageText.trim());
+                    for (String chunkText : pageChunks) {
+                        Map<String, Object> chunk = new LinkedHashMap<>();
+                        chunk.put("text", chunkText);
+                        chunk.put("pageNumber", pageNum);
+                        chunk.put("chapterTitle", null);
+                        chunkBatch.add(chunk);
+                        totalChunksEmbedded++;
+
+                        if (chunkBatch.size() >= CHUNK_BATCH_SIZE) {
+                            embedBook(bookId, userId, chunkBatch, !isFirstBatch);
+                            isFirstBatch = false;
+                            chunkBatch.clear();
+                        }
+                    }
                 }
 
                 ocrFailures = 0;
@@ -799,57 +839,13 @@ public class AiSearchService {
             }
         }
 
-        String fullText = allText.toString().trim();
-        if (fullText.isEmpty()) {
+        if (totalChunksEmbedded == 0) {
             if (!isBatch) {
                 sendSearchProgress(username, "COMPLETED",
                     String.format("No text extracted from CBX book %d after OCR of %d pages",
                         bookId, totalPages), null);
             }
             return;
-        }
-
-        List<String> textChunks = chunkText(fullText);
-        List<Map<String, Object>> chunkBatch = new ArrayList<>();
-        boolean isFirstBatch = true;
-
-        // Map each chunk back to the page it came from. The OCR text prefixes each page
-        // with "[Page N]\n", so we can recover the page number as we walk through chunks.
-        int currentPage = pages.isEmpty() ? 0 : pages.get(0);
-        int pageMarkerIndex = 0;
-        int textOffset = 0;
-
-        for (int i = 0; i < textChunks.size(); i++) {
-            String chunkText = textChunks.get(i);
-            // Advance the page marker cursor to the page that contains the start of this chunk.
-            while (pageMarkerIndex < pages.size()) {
-                int pageNum = pages.get(pageMarkerIndex);
-                String marker = String.format("[Page %d]", pageNum);
-                int markerPos = fullText.indexOf(marker, textOffset);
-                if (markerPos == -1) {
-                    // No further markers; keep current page.
-                    break;
-                }
-                if (markerPos <= textOffset) {
-                    currentPage = pageNum;
-                    pageMarkerIndex++;
-                } else {
-                    break;
-                }
-            }
-
-            Map<String, Object> chunk = new LinkedHashMap<>();
-            chunk.put("text", chunkText);
-            chunk.put("pageNumber", currentPage > 0 ? currentPage : null);
-            chunk.put("chapterTitle", null);
-            chunkBatch.add(chunk);
-            textOffset += chunkText.length();
-
-            if (chunkBatch.size() >= CHUNK_BATCH_SIZE) {
-                embedBook(bookId, userId, chunkBatch, !isFirstBatch);
-                isFirstBatch = false;
-                chunkBatch.clear();
-            }
         }
 
         if (!chunkBatch.isEmpty()) {
@@ -860,7 +856,7 @@ public class AiSearchService {
         if (!isBatch) {
             sendSearchProgress(username, "COMPLETED",
                 String.format("Completed CBX embedding for book %d: %d chunks from %d pages",
-                    bookId, textChunks.size(), totalPages), null);
+                    bookId, totalChunksEmbedded, totalPages), null);
         }
     }
 
@@ -1336,7 +1332,7 @@ public class AiSearchService {
         byte[] bytes = restClient.post()
                 .uri(uri)
                 .body(body)
-                .exchange((request, response) -> response.getBody().readAllBytes());
+                .exchange((request, response) -> readResponseOrThrow(response));
         if (bytes == null || bytes.length == 0) {
             return Map.of();
         }
@@ -1351,7 +1347,7 @@ public class AiSearchService {
     private Map<String, Object> getForMap(RestClient restClient, String uri, Object... uriVariables) {
         byte[] bytes = restClient.get()
                 .uri(uri, uriVariables)
-                .exchange((request, response) -> response.getBody().readAllBytes());
+                .exchange((request, response) -> readResponseOrThrow(response));
         if (bytes == null || bytes.length == 0) {
             return Map.of();
         }
@@ -1360,6 +1356,23 @@ public class AiSearchService {
         } catch (Exception e) {
             throw new RuntimeException("Failed to parse AI Search response: " + e.getMessage(), e);
         }
+    }
+
+    private byte[] readResponseOrThrow(org.springframework.http.client.ClientHttpResponse response) throws java.io.IOException {
+        byte[] bytes = response.getBody().readAllBytes();
+        HttpStatusCode status = response.getStatusCode();
+        if (status.isError()) {
+            String bodyText = bytes.length > 0 ? new String(bytes, StandardCharsets.UTF_8) : "";
+            throw new RestClientResponseException(
+                    "AI Search service returned HTTP " + status.value() + (bodyText.isBlank() ? "" : ": " + bodyText),
+                    status,
+                    response.getStatusText(),
+                    response.getHeaders(),
+                    bytes,
+                    StandardCharsets.UTF_8
+            );
+        }
+        return bytes;
     }
 
     private RestClient buildRestClient() {

@@ -71,12 +71,13 @@ RUN chmod +x /usr/local/bin/entrypoint.sh
 COPY --from=springboot-build /springboot-app/build/libs/app.jar /app/app.jar
 
 ARG FABLE_PORT=6060
+ENV FABLE_PORT=${FABLE_PORT}
 EXPOSE ${FABLE_PORT}
 
 # Health check for container orchestration (Docker Compose, K8s readiness probes, etc.)
-# The /api/v1/healthcheck endpoint is unauthenticated and returns 200 when the app is ready.
+# The /api/v1/healthcheck endpoint is unauthenticated and verifies DB connectivity.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD wget -qO- http://localhost:${FABLE_PORT}/api/v1/healthcheck || exit 1
+    CMD wget -q --spider http://127.0.0.1:${FABLE_PORT:-6060}/api/v1/healthcheck || exit 1
 
 ENTRYPOINT ["entrypoint.sh"]
 CMD ["java", "-jar", "/app/app.jar"]

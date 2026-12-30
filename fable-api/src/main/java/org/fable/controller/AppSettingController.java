@@ -134,9 +134,16 @@ public class AppSettingController {
         ).getBody();
     }
 
+    private static final java.util.regex.Pattern SAFE_MODEL_SEGMENT = java.util.regex.Pattern.compile("^[A-Za-z0-9._-]+$");
+
     @DeleteMapping("/ai/models/embedding")
     @PreAuthorize("@securityUtil.isAdmin()")
     public java.util.Map<String, Object> deleteEmbeddingModel(@RequestParam String namespace, @RequestParam String modelName) {
+        if (namespace == null || !SAFE_MODEL_SEGMENT.matcher(namespace).matches()
+                || modelName == null || !SAFE_MODEL_SEGMENT.matcher(modelName).matches()
+                || namespace.contains("..") || modelName.contains("..")) {
+            throw new IllegalArgumentException("Invalid embedding model identifier.");
+        }
         org.springframework.http.ResponseEntity<java.util.Map> response = restTemplate.exchange(
             appProperties.getAiSearch().getBaseUrl() + "/v1/models/embedding/{namespace}/{modelName}",
             org.springframework.http.HttpMethod.DELETE,

@@ -4,7 +4,7 @@ import {MetadataBatchProgressNotification} from '../model/metadata-batch-progres
 import {MetadataTaskService} from '../../features/book/service/metadata-task';
 import {UserService} from '../../features/settings/user-management/user.service';
 import {LocalStorageService} from './local-storage.service';
-import {catchError, filter, switchMap, take} from 'rxjs/operators';
+import {catchError, distinctUntilChanged, filter, map, switchMap} from 'rxjs/operators';
 
 export function mergeMetadataTaskProgress(
   existing: MetadataBatchProgressNotification | undefined,
@@ -53,25 +53,30 @@ export class MetadataProgressService implements OnDestroy {
 
     const sub = this.userService.userState$
       .pipe(
-        filter(userState => !!userState?.user),
-        take(1)
+        map(userState => this.hasMetadataPermissions(userState?.user ?? null)),
+        distinctUntilChanged(),
+        switchMap(allowed => {
+          this.pollerActive = allowed;
+          if (!allowed) {
+            this.progressMap.clear();
+            this.activeTasksSubject.next({});
+            return EMPTY;
+          }
+          return merge(
+            timer(0, 30000).pipe(filter(() => typeof document === 'undefined' || !document.hidden)),
+            this.refreshTrigger$
+          ).pipe(
+            switchMap(() => this.metadataTaskService.getActiveTasks().pipe(
+              catchError(err => {
+                console.warn('Failed to fetch active metadata tasks:', err);
+                return EMPTY;
+              })
+            ))
+          );
+        })
       )
-      .subscribe(userState => {
-        if (!this.hasMetadataPermissions(userState.user)) {
-          return;
-        }
-        this.pollerActive = true;
-        const activeTasksSub = merge(timer(0, 30000), this.refreshTrigger$).pipe(
-          switchMap(() => this.metadataTaskService.getActiveTasks().pipe(
-            catchError(err => {
-              console.warn('Failed to fetch active metadata tasks:', err);
-              return EMPTY;
-            })
-          ))
-        ).subscribe({
-          next: (tasks) => this.syncActiveTasks(tasks),
-        });
-        this.subscriptions.add(activeTasksSub);
+      .subscribe({
+        next: (tasks) => this.syncActiveTasks(tasks),
       });
 
     this.subscriptions.add(sub);

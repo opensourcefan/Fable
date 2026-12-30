@@ -19,8 +19,8 @@ import {AuthService} from '../../../service/auth.service';
 import {UserService} from '../../../../features/settings/user-management/user.service';
 import {Popover} from 'primeng/popover';
 import {MetadataProgressService} from '../../../service/metadata-progress.service';
-import {filter, takeUntil, catchError, exhaustMap, startWith} from 'rxjs/operators';
-import {Subject, Subscription, of, interval, merge, fromEvent} from 'rxjs';
+import {filter, takeUntil} from 'rxjs/operators';
+import {Subject, Subscription} from 'rxjs';
 import {
   MetadataBatchPhase,
   MetadataBatchProgressNotification
@@ -46,6 +46,7 @@ import {MobileUxService} from '../../../../core/services/mobile-ux.service';
 import {ResizableDividerDirective} from '../../../directives/resizable-divider.directive';
 import {AiSearchDialogComponent, AiSearchDialogService} from '../../../../features/book/components/ai-search-dialog/ai-search-dialog.component';
 import {AppSettingsService} from '../../../service/app-settings.service';
+import {AiSearchStatusService} from '../../../service/ai-search-status.service';
 import {AiSearchProgressPayload, AiSearchScanProgressService} from '../../../service/ai-search-scan-progress.service';
 import {
   toggleAppFullscreen,
@@ -113,6 +114,7 @@ export class AppTopBarComponent implements OnDestroy {
   progressHighlight = false;
   completedTaskCount = 0;
   unreadFailureCount = 0;
+  unreadErrorCount = 0;
   hasActiveOrCompletedTasks = false;
   showPulse = false;
   hasAnyTasks = false;
@@ -198,6 +200,7 @@ export class AppTopBarComponent implements OnDestroy {
   private mobileBackNavigation = inject(MobileBackNavigationService);
   public mobileUx = inject(MobileUxService);
   private appSettingsService = inject(AppSettingsService);
+  private aiSearchStatusService = inject(AiSearchStatusService);
   private aiSearchScanProgressService = inject(AiSearchScanProgressService);
   private aiSearchDialogService = inject(AiSearchDialogService);
 
@@ -222,7 +225,6 @@ export class AppTopBarComponent implements OnDestroy {
         this.hasAnyTasks = Object.keys(tasks).length > 0;
         this.updateCompletedTaskCount();
         this.updateTaskVisibility(tasks);
-        this.checkNotificationPopoverClose();
       });
 
     this.bookdropFileService.hasPendingFiles$
@@ -232,7 +234,6 @@ export class AppTopBarComponent implements OnDestroy {
         this.hasPendingBookdropFiles = hasPending;
         this.updateCompletedTaskCount();
         this.updateTaskVisibilityWithBookdrop();
-        this.checkNotificationPopoverClose();
       });
 
     this.aiPanelScanProgressService.progress$
@@ -260,14 +261,12 @@ export class AppTopBarComponent implements OnDestroy {
             clearTimeout(this.aiSearchSingleDismissTimer);
           }
         }
-        this.checkNotificationPopoverClose();
       });
 
     this.aiSearchScanProgressService.isStopping$
       .pipe(takeUntil(this.destroy$))
       .subscribe(stopping => {
         this.isAiSearchStopping = stopping;
-        this.checkNotificationPopoverClose();
       });
 
     this.appSettingsService.appSettings$
@@ -462,26 +461,8 @@ export class AppTopBarComponent implements OnDestroy {
 
   private startAiStatusPolling(): void {
     if (this.pollingSub) return;
-
-    const visibilityResume$ = typeof document !== 'undefined'
-      ? fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden))
-      : of(null).pipe(filter(() => false));
-
-    this.pollingSub = merge(
-      interval(5000).pipe(startWith(0)),
-      visibilityResume$
-    ).pipe(
-      filter(() => typeof document === 'undefined' || !document.hidden),
-      exhaustMap(() =>
-        this.appSettingsService.getAiSearchServiceStatus().pipe(
-          catchError(() => of({ status: 'ERROR' }))
-        )
-      ),
-      takeUntil(this.destroy$)
-    ).subscribe((res) => {
-      if (res && res.status) {
-        this.searchStatus = res.status as 'READY' | 'STARTING' | 'ERROR';
-      }
+    this.pollingSub = this.aiSearchStatusService.status$.subscribe(status => {
+      this.searchStatus = status;
     });
   }
 
@@ -810,7 +791,6 @@ export class AppTopBarComponent implements OnDestroy {
         } else {
           this.hasActiveLogNotification = false;
         }
-        this.checkNotificationPopoverClose();
       });
 
     this.notificationService.notificationHighlight$
@@ -821,14 +801,20 @@ export class AppTopBarComponent implements OnDestroy {
         if (highlight) {
           this.triggerPulseEffect();
         }
-        this.checkNotificationPopoverClose();
       });
 
     this.notificationService.unreadFailureCount$
       .pipe(takeUntil(this.destroy$))
       .subscribe(count => {
         this.unreadFailureCount = count;
-        this.checkNotificationPopoverClose();
+      });
+
+    this.notificationService.historicalNotifications$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(notifications => {
+        this.unreadErrorCount = (notifications ?? []).filter(
+          n => n.severity === Severity.ERROR
+        ).length;
       });
   }
 
@@ -838,25 +824,6 @@ export class AppTopBarComponent implements OnDestroy {
     this.eventTimer = setTimeout(() => {
       this.showPulse = false;
     }, 4000) as unknown as number;
-  }
-
-  private checkNotificationPopoverClose() {
-    const hasActiveNotification = this.hasActiveLogNotification;
-    const hasMetadataTasks = this.hasAnyTasks;
-    const hasPendingBookdropFiles = this.hasPendingBookdropFiles;
-    const hasAiSearchScan = !!(this.aiSearchBatchProgress && this.aiSearchBatchProgress.mode === 'BATCH') || this.isAiSearchStopping;
-    const hasFailures = this.unreadFailureCount > 0;
-
-    const hasAnyContent = hasActiveNotification || hasMetadataTasks || hasPendingBookdropFiles || hasAiSearchScan || hasFailures;
-
-    if (!hasAnyContent) {
-      if (this.notificationPopover) {
-        this.notificationPopover.hide();
-      }
-      if (this.notificationPopoverMobile) {
-        this.notificationPopoverMobile.hide();
-      }
-    }
   }
 
   private updateCompletedTaskCount() {
@@ -933,13 +900,17 @@ export class AppTopBarComponent implements OnDestroy {
         case Severity.WARN:
           return 'orange';
         default:
-          return 'crimson';
+          return 'var(--p-green-600, #16a34a)';
       }
     }
-    if (this.unreadFailureCount > 0) return 'crimson';
-    if (this.completedTaskCount > 0 || this.hasPendingBookdropFiles)
-      return 'var(--task-color-metadata, #7e22ce)';
+    if (this.hasErrorNotifications) return 'crimson';
+    if (this.unreadFailureCount > 0 || this.completedTaskCount > 0 || this.hasPendingBookdropFiles)
+      return 'var(--p-green-600, #16a34a)';
     return 'inherit';
+  }
+
+  get hasErrorNotifications(): boolean {
+    return this.unreadErrorCount > 0;
   }
 
   get iconPulsating(): boolean {

@@ -35,6 +35,7 @@ public class AiPanelDetectionService {
     private static final int MAX_IMAGE_BYTES = 220_000;
     private static final int MAX_IMAGE_DIMENSION = 1100;
     private static final float JPEG_QUALITY = 0.68f;
+    static final int MAX_CONSECUTIVE_FAILURES = 5;
 
     private final AppProperties appProperties;
     private final AiServiceEndpointResolver aiServiceEndpointResolver;
@@ -60,6 +61,7 @@ public class AiPanelDetectionService {
         List<Map<String, Object>> detectedPages = new ArrayList<>(pages.size());
         int pagesWithPanels = 0;
         int requestFailures = 0;
+        int consecutiveFailures = 0;
         int totalPanelsFound = 0;
 
         if (progressListener != null) {
@@ -70,6 +72,18 @@ public class AiPanelDetectionService {
             if (progressListener != null && progressListener.shouldStop()) {
                 throw new ScanStoppedException();
             }
+
+            String imageBase64 = loadPageAsBase64(bookId, bookType, pageNumber);
+            if (imageBase64 == null || imageBase64.isBlank()) {
+                requestFailures++;
+                consecutiveFailures++;
+                log.warn("Skipping AI panel detection for book {} page {}: page image unavailable", bookId, pageNumber);
+                if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                    throw new IllegalStateException("AI panel detection aborted after " + consecutiveFailures + " consecutive page failures.");
+                }
+                continue;
+            }
+
             Map<String, Object> payload = new HashMap<>();
             payload.put("bookId", bookId);
             payload.put("bookType", bookType);
@@ -78,10 +92,7 @@ public class AiPanelDetectionService {
 
             Map<String, Object> pagePayload = new HashMap<>();
             pagePayload.put("pageNumber", pageNumber);
-            String imageBase64 = loadPageAsBase64(bookId, bookType, pageNumber);
-            if (imageBase64 != null && !imageBase64.isBlank()) {
-                pagePayload.put("imageBase64", imageBase64);
-            }
+            pagePayload.put("imageBase64", imageBase64);
             payload.put("pages", List.of(pagePayload));
 
             Map<String, Object> rawResponse;
@@ -90,67 +101,30 @@ public class AiPanelDetectionService {
 
                 if (rawJson == null || rawJson.isBlank()) {
                     requestFailures++;
+                    consecutiveFailures++;
                     log.warn("AI panel detection returned empty body for book {} page {}", bookId, pageNumber);
+                    if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                        throw new IllegalStateException("AI panel detection aborted after " + consecutiveFailures + " consecutive empty responses.");
+                    }
                     continue;
                 }
 
                 @SuppressWarnings("unchecked")
                 Map<String, Object> response = objectMapper.readValue(rawJson, Map.class);
                 rawResponse = response;
+                consecutiveFailures = 0;
             } catch (Exception ex) {
-                if (pagePayload.containsKey("imageBase64")) {
-                    try {
-                        Map<String, Object> fallbackPayload = new HashMap<>();
-                        fallbackPayload.put("bookId", bookId);
-                        fallbackPayload.put("bookType", bookType);
-                        fallbackPayload.put("requestedAt", Instant.now().toString());
-                        fallbackPayload.put("scanMode", "single-page-pageNumber-only-fallback-after-error");
-                        fallbackPayload.put("pages", List.of(Map.of("pageNumber", pageNumber)));
-
-                        String fallbackJson = postScan(restClient, endpoint, fallbackPayload);
-                        if (fallbackJson == null || fallbackJson.isBlank()) {
-                            requestFailures++;
-                            log.warn("AI panel fallback returned empty body for book {} page {}", bookId, pageNumber);
-                            continue;
-                        }
-
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> fallbackRaw = objectMapper.readValue(fallbackJson, Map.class);
-                        rawResponse = fallbackRaw;
-                    } catch (Exception fallbackEx) {
-                        requestFailures++;
-                        log.warn("AI panel detection request and fallback failed for book {} page {}", bookId, pageNumber, fallbackEx);
-                        continue;
-                    }
-                } else {
-                    requestFailures++;
-                    log.warn("AI panel detection request failed for book {} page {}", bookId, pageNumber, ex);
-                    continue;
+                requestFailures++;
+                consecutiveFailures++;
+                log.warn("AI panel detection request failed for book {} page {}", bookId, pageNumber, ex);
+                if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                    throw new IllegalStateException("AI panel detection aborted after " + consecutiveFailures + " consecutive request failures: " + ex.getMessage(), ex);
                 }
+                continue;
             }
 
             Map<String, Object> response = normalizeResponse(rawResponse);
             List<Map<String, Object>> panels = extractPanelsForPage(response, pageNumber);
-            if (panels.isEmpty() && pagePayload.containsKey("imageBase64")) {
-                try {
-                    Map<String, Object> fallbackPayload = new HashMap<>();
-                    fallbackPayload.put("bookId", bookId);
-                    fallbackPayload.put("bookType", bookType);
-                    fallbackPayload.put("requestedAt", Instant.now().toString());
-                    fallbackPayload.put("scanMode", "single-page-pageNumber-only-fallback");
-                    fallbackPayload.put("pages", List.of(Map.of("pageNumber", pageNumber)));
-
-                    String fallbackJson = postScan(restClient, endpoint, fallbackPayload);
-                    if (fallbackJson != null && !fallbackJson.isBlank()) {
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> fallbackRaw = objectMapper.readValue(fallbackJson, Map.class);
-                        response = normalizeResponse(fallbackRaw);
-                        panels = extractPanelsForPage(response, pageNumber);
-                    }
-                } catch (Exception ex) {
-                    log.warn("AI panel fallback request failed for book {} page {}", bookId, pageNumber, ex);
-                }
-            }
             if (!panels.isEmpty()) {
                 pagesWithPanels++;
             }

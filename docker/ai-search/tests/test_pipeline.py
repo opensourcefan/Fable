@@ -224,13 +224,14 @@ def test_pipeline_with_self_reflection_retry():
         return chunks, 100
 
     call_count = [0]
+    retry_system_prompts = []
 
     def generate_fn(query, context, max_tokens, temperature, chat_history=None, system_prompt=None, **kwargs):
         call_count[0] += 1
-        # First call: reflection (system_prompt contains "fact-checker")
+        # Reflection call (system_prompt contains "fact-checker")
         if system_prompt and "fact-checker" in system_prompt:
             return '{"has_issues": true, "issues": ["Claim not supported"], "confidence": "low"}'
-        # Second call: initial synthesis
+        # Initial synthesis call
         if call_count[0] == 1:
             return json.dumps({
                 "items": [
@@ -238,7 +239,8 @@ def test_pipeline_with_self_reflection_retry():
                 ],
                 "no_relevant_info": False,
             })
-        # Third call: retry synthesis with stricter prompt
+        # Retry synthesis call with stricter prompt
+        retry_system_prompts.append(system_prompt)
         return json.dumps({
             "items": [
                 {"text": "Galactic Warriors by Joe Orlando (verified)", "chunk_ids": [42], "confidence": "high"},
@@ -262,3 +264,4 @@ def test_pipeline_with_self_reflection_retry():
     assert "Galactic Warriors" in response.answer
     # Should have made at least 3 calls: synthesis + reflection + retry
     assert call_count[0] >= 3
+    assert retry_system_prompts and "Claim not supported" in (retry_system_prompts[0] or "")

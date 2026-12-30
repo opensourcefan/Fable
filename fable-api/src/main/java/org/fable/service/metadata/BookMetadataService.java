@@ -173,26 +173,73 @@ public class BookMetadataService {
         return parser;
     }
 
+    private static final Map<String, java.util.function.BiConsumer<BookMetadataEntity, Boolean>> LOCK_FIELD_SETTERS = Map.ofEntries(
+            Map.entry("titleLocked", BookMetadataEntity::setTitleLocked),
+            Map.entry("subtitleLocked", BookMetadataEntity::setSubtitleLocked),
+            Map.entry("publisherLocked", BookMetadataEntity::setPublisherLocked),
+            Map.entry("publishedDateLocked", BookMetadataEntity::setPublishedDateLocked),
+            Map.entry("descriptionLocked", BookMetadataEntity::setDescriptionLocked),
+            Map.entry("isbn13Locked", BookMetadataEntity::setIsbn13Locked),
+            Map.entry("isbn10Locked", BookMetadataEntity::setIsbn10Locked),
+            Map.entry("asinLocked", BookMetadataEntity::setAsinLocked),
+            Map.entry("pageCountLocked", BookMetadataEntity::setPageCountLocked),
+            Map.entry("languageLocked", BookMetadataEntity::setLanguageLocked),
+            Map.entry("coverLocked", BookMetadataEntity::setCoverLocked),
+            Map.entry("thumbnailLocked", BookMetadataEntity::setCoverLocked),
+            Map.entry("audiobookCoverLocked", BookMetadataEntity::setAudiobookCoverLocked),
+            Map.entry("seriesNameLocked", BookMetadataEntity::setSeriesNameLocked),
+            Map.entry("seriesNumberLocked", BookMetadataEntity::setSeriesNumberLocked),
+            Map.entry("seriesTotalLocked", BookMetadataEntity::setSeriesTotalLocked),
+            Map.entry("authorsLocked", BookMetadataEntity::setAuthorsLocked),
+            Map.entry("categoriesLocked", BookMetadataEntity::setCategoriesLocked),
+            Map.entry("moodsLocked", BookMetadataEntity::setMoodsLocked),
+            Map.entry("tagsLocked", BookMetadataEntity::setTagsLocked),
+            Map.entry("amazonRatingLocked", BookMetadataEntity::setAmazonRatingLocked),
+            Map.entry("amazonReviewCountLocked", BookMetadataEntity::setAmazonReviewCountLocked),
+            Map.entry("goodreadsRatingLocked", BookMetadataEntity::setGoodreadsRatingLocked),
+            Map.entry("goodreadsReviewCountLocked", BookMetadataEntity::setGoodreadsReviewCountLocked),
+            Map.entry("hardcoverRatingLocked", BookMetadataEntity::setHardcoverRatingLocked),
+            Map.entry("hardcoverReviewCountLocked", BookMetadataEntity::setHardcoverReviewCountLocked),
+            Map.entry("lubimyczytacRatingLocked", BookMetadataEntity::setLubimyczytacRatingLocked),
+            Map.entry("comicvineIdLocked", BookMetadataEntity::setComicvineIdLocked),
+            Map.entry("goodreadsIdLocked", BookMetadataEntity::setGoodreadsIdLocked),
+            Map.entry("hardcoverIdLocked", BookMetadataEntity::setHardcoverIdLocked),
+            Map.entry("hardcoverBookIdLocked", BookMetadataEntity::setHardcoverBookIdLocked),
+            Map.entry("googleIdLocked", BookMetadataEntity::setGoogleIdLocked),
+            Map.entry("lubimyczytacIdLocked", BookMetadataEntity::setLubimyczytacIdLocked),
+            Map.entry("ranobedbIdLocked", BookMetadataEntity::setRanobedbIdLocked),
+            Map.entry("ranobedbRatingLocked", BookMetadataEntity::setRanobedbRatingLocked),
+            Map.entry("audibleIdLocked", BookMetadataEntity::setAudibleIdLocked),
+            Map.entry("audibleRatingLocked", BookMetadataEntity::setAudibleRatingLocked),
+            Map.entry("audibleReviewCountLocked", BookMetadataEntity::setAudibleReviewCountLocked),
+            Map.entry("reviewsLocked", BookMetadataEntity::setReviewsLocked),
+            Map.entry("narratorLocked", BookMetadataEntity::setNarratorLocked),
+            Map.entry("abridgedLocked", BookMetadataEntity::setAbridgedLocked),
+            Map.entry("ageRatingLocked", BookMetadataEntity::setAgeRatingLocked),
+            Map.entry("contentRatingLocked", BookMetadataEntity::setContentRatingLocked)
+    );
+
     @BroadcastBookUpdate
     @Transactional
     public List<Book> toggleFieldLocks(List<Long> bookIds, Map<String, String> fieldActions) {
-        Map<String, String> fieldMapping = Map.of(
-                "thumbnailLocked", "coverLocked"
-        );
+        if (fieldActions != null) {
+            for (String field : fieldActions.keySet()) {
+                if (!LOCK_FIELD_SETTERS.containsKey(field)) {
+                    throw ApiError.INVALID_INPUT.createException("Invalid lock field: " + field);
+                }
+            }
+        }
+
         List<BookEntity> books = bookQueryService.findAllWithMetadataByIds(new HashSet<>(bookIds));
 
         for (BookEntity book : books) {
             BookMetadataEntity metadataEntity = book.getMetadata();
-            fieldActions.forEach((field, action) -> {
-                String entityField = fieldMapping.getOrDefault(field, field);
-                try {
-                    String setterName = "set" + Character.toUpperCase(entityField.charAt(0)) + entityField.substring(1);
-                    Method setter = BookMetadataEntity.class.getMethod(setterName, Boolean.class);
-                    setter.invoke(metadataEntity, "LOCK".equalsIgnoreCase(action));
-                } catch (Exception e) {
-                    throw new RuntimeException("Failed to invoke setter for field: " + entityField + " on bookId: " + metadataEntity.getBookId(), e);
-                }
-            });
+            if (fieldActions != null) {
+                fieldActions.forEach((field, action) -> {
+                    var setter = LOCK_FIELD_SETTERS.get(field);
+                    setter.accept(metadataEntity, "LOCK".equalsIgnoreCase(action));
+                });
+            }
         }
 
         bookRepository.saveAll(books);

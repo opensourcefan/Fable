@@ -3,13 +3,37 @@
 .idea
 .vscode
 .angular
+.env
+.env.*
+.venv
+.pytest_cache
+**/__pycache__
+node_modules
 
-booklore-ui/node_modules
-booklore-ui/dist
-booklore-ui/.angular
-booklore-ui/test-results
+# Local dev / runtime data directories
+data
+books
+bookdrop
+mariadb
+shared
+audit
 
-booklore-api/build/reports
-booklore-api/build/test-results
+# Frontend build artifacts (rebuilt inside Dockerfile)
+fable-ui/node_modules
+fable-ui/dist
+fable-ui/.angular
+fable-ui/test-results
+fable-ui/coverage
+
+# Backend build artifacts (preserve fable-api/build/libs/app.jar for Dockerfile.ci)
+fable-api/.gradle
+fable-api/bin
+fable-api/build/classes
+fable-api/build/generated
+fable-api/build/reports
+fable-api/build/resources
+fable-api/build/test-results
+fable-api/build/tmp
+fable-api/build/distributions
 
 *.md

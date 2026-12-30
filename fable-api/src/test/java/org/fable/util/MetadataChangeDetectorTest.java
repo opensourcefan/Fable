@@ -524,25 +524,25 @@ public class MetadataChangeDetectorTest {
     }
 
     @Test
-    @DisplayName("hasValueChangesForFileWrite() excludes certain fields from triggering file writes")
-    void testHasValueChangesForFileWrite_excludesPageCount() {
+    @DisplayName("hasValueChangesForFileWrite() includes pageCount, moods, and tags written by metadata writers")
+    void testHasValueChangesForFileWrite_includesPageCount() {
         newMeta.setPageCount(999);
         boolean result = MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags);
-        assertFalse(result, "PageCount should not trigger file write");
+        assertTrue(result, "PageCount should trigger file write");
     }
 
     @Test
-    void testHasValueChangesForFileWrite_excludesMoods() {
+    void testHasValueChangesForFileWrite_includesMoods() {
         newMeta.setMoods(Set.of("New Mood"));
         boolean result = MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags);
-        assertFalse(result, "Moods should not trigger file write");
+        assertTrue(result, "Moods should trigger file write");
     }
 
     @Test
-    void testHasValueChangesForFileWrite_excludesTags() {
+    void testHasValueChangesForFileWrite_includesTags() {
         newMeta.setTags(Set.of("New Tag"));
         boolean result = MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags);
-        assertFalse(result, "Tags should not trigger file write");
+        assertTrue(result, "Tags should trigger file write");
     }
 
     @Test
@@ -807,5 +807,46 @@ public class MetadataChangeDetectorTest {
     void testHasValueChanges_whenFloatSeriesNumberUnchanged_returnsFalse() {
         boolean result = MetadataChangeDetector.hasValueChanges(newMeta, existingMeta, clearFlags);
         assertFalse(result, "Should return false when series number unchanged");
+    }
+
+    @Test
+    void testComicCreatorReplacementWithEqualCount_isDetectedForDbAndFileWrite() {
+        org.fable.model.entity.ComicCreatorEntity jimLee = org.fable.model.entity.ComicCreatorEntity.builder().name("Jim Lee").build();
+        org.fable.model.entity.ComicCreatorMappingEntity mapping = org.fable.model.entity.ComicCreatorMappingEntity.builder()
+                .creator(jimLee)
+                .role(org.fable.model.enums.ComicCreatorRole.PENCILLER)
+                .build();
+        org.fable.model.entity.ComicMetadataEntity comicEntity = org.fable.model.entity.ComicMetadataEntity.builder()
+                .creatorMappings(new java.util.HashSet<>(Set.of(mapping)))
+                .build();
+        existingMeta.setComicMetadata(comicEntity);
+
+        org.fable.model.dto.ComicMetadata comicDto = org.fable.model.dto.ComicMetadata.builder()
+                .pencillers(Set.of("Todd McFarlane"))
+                .build();
+        newMeta.setComicMetadata(comicDto);
+
+        assertTrue(MetadataChangeDetector.isDifferent(newMeta, existingMeta, clearFlags),
+                "Replacing creator with equal count must be detected");
+        assertTrue(MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags),
+                "Comic creator change must trigger file write-back");
+    }
+
+    @Test
+    void testHasValueChangesForFileWrite_includesTagsMoodsPageCountNarrator() {
+        newMeta.setTags(Set.of("Thriller", "Bestseller", "Classic"));
+        assertTrue(MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags));
+        newMeta.setTags(Set.of("Thriller", "Bestseller"));
+
+        newMeta.setMoods(Set.of("Dark", "Hopeful"));
+        assertTrue(MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags));
+        newMeta.setMoods(Set.of("Dark", "Suspenseful"));
+
+        newMeta.setPageCount(420);
+        assertTrue(MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags));
+        newMeta.setPageCount(existingMeta.getPageCount());
+
+        newMeta.setNarrator("Steven Pacey");
+        assertTrue(MetadataChangeDetector.hasValueChangesForFileWrite(newMeta, existingMeta, clearFlags));
     }
 }

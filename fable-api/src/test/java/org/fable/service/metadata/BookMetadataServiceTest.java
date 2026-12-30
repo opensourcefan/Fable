@@ -420,13 +420,9 @@ class BookMetadataServiceTest {
 
         @Test
         void throwsForInvalidField() {
-            BookMetadataEntity entity = BookMetadataEntity.builder().bookId(1L).build();
-            BookEntity bookEntity = BookEntity.builder().id(1L).metadata(entity).build();
-            when(bookQueryService.findAllWithMetadataByIds(Set.of(1L))).thenReturn(List.of(bookEntity));
-
             assertThatThrownBy(() -> service.toggleFieldLocks(List.of(1L), Map.of("nonExistentField", "LOCK")))
-                    .isInstanceOf(RuntimeException.class)
-                    .hasMessageContaining("Failed to invoke setter for field: nonExistentField");
+                    .isInstanceOf(org.fable.exception.APIException.class)
+                    .hasMessageContaining("Invalid lock field: nonExistentField");
         }
     }
 
@@ -852,6 +848,39 @@ class BookMetadataServiceTest {
                         verify(bookMetadataUpdater).setBookMetadata(argThat(context ->
                                 "Dune".equals(context.getMetadataUpdateWrapper().getMetadata().getTitle())
                         ));
+                }
+        }
+
+        @Nested
+        class ToggleFieldLocksTests {
+                @Test
+                void rejectsNonLockBooleanFields() {
+                        assertThatThrownBy(() -> service.toggleFieldLocks(List.of(1L), Map.of("isbnVerified", "LOCK")))
+                                .isInstanceOf(org.fable.exception.APIException.class);
+                        assertThatThrownBy(() -> service.toggleFieldLocks(List.of(1L), Map.of("abridged", "LOCK")))
+                                .isInstanceOf(org.fable.exception.APIException.class);
+                        verify(bookRepository, never()).saveAll(any());
+                }
+
+                @Test
+                void allowsThumbnailLockedAliasAndValidLockFields() {
+                        BookMetadataEntity metadata = BookMetadataEntity.builder()
+                                .bookId(1L)
+                                .titleLocked(false)
+                                .coverLocked(false)
+                                .build();
+                        BookEntity book = BookEntity.builder().id(1L).metadata(metadata).build();
+                        when(bookQueryService.findAllWithMetadataByIds(Set.of(1L))).thenReturn(List.of(book));
+                        when(bookMapper.toBookWithDescription(eq(book), eq(true))).thenReturn(Book.builder().id(1L).build());
+
+                        service.toggleFieldLocks(List.of(1L), Map.of(
+                                "titleLocked", "LOCK",
+                                "thumbnailLocked", "LOCK"
+                        ));
+
+                        assertThat(metadata.getTitleLocked()).isTrue();
+                        assertThat(metadata.getCoverLocked()).isTrue();
+                        verify(bookRepository).saveAll(List.of(book));
                 }
         }
 

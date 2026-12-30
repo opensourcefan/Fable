@@ -1,7 +1,7 @@
 import {ChangeDetectionStrategy, Component, inject, OnInit} from '@angular/core';
 import {AsyncPipe} from '@angular/common';
-import {combineLatest, Observable} from 'rxjs';
-import {map} from 'rxjs/operators';
+import {combineLatest, Observable, of} from 'rxjs';
+import {catchError, map, shareReplay} from 'rxjs/operators';
 import {RouterLink, RouterLinkActive} from '@angular/router';
 
 import {StoryArcService} from '../../../story-arc/service/story-arc.service';
@@ -26,7 +26,10 @@ export class StoryArcStatsComponent implements OnInit {
   private urlHelper = inject(UrlHelperService);
   private pageTitle = inject(PageTitleService);
 
-  storyArcStats$: Observable<StoryArcSummary[]> = this.storyArcService.getStoryArcStats();
+  storyArcStats$: Observable<StoryArcSummary[]> = this.storyArcService.getStoryArcStats().pipe(
+    catchError(() => of([])),
+    shareReplay(1)
+  );
 
   totalArcs$: Observable<number> = this.storyArcStats$.pipe(map(arcs => arcs.length));
   

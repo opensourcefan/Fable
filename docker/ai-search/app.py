@@ -163,8 +163,24 @@ def _init_db_pool() -> None:
 
 
 def _get_db_connection():
+    global _db_pool
     _init_db_pool()
-    return _db_pool.get_connection()
+    conn = _db_pool.get_connection()
+    try:
+        conn.ping(reconnect=True, attempts=2, delay=1)
+        return conn
+    except Exception as exc:
+        logger.warning("Pooled MariaDB connection failed ping (%s); resetting pool", exc)
+        try:
+            conn.close()
+        except Exception:
+            pass
+        with _db_pool_lock:
+            _db_pool = None
+        _init_db_pool()
+        fresh_conn = _db_pool.get_connection()
+        fresh_conn.ping(reconnect=True, attempts=2, delay=1)
+        return fresh_conn
 
 
 # ---- Embed Job Cleanup ----
@@ -443,6 +459,26 @@ def _compute_embedding(text: str, retries: int = 3) -> list[float]:
             vector = (vector / norm).tolist()
 
     return vector
+
+
+def _compute_embeddings_batch(texts: list[str], batch_size: int = 32) -> list[list[float]]:
+    """Batch-encode multiple texts for higher local CPU throughput."""
+    if not texts:
+        return []
+    if EMBEDDING_PROVIDER == "local":
+        model = _get_embedding_model()
+        encoded = model.encode(texts, batch_size=batch_size, normalize_embeddings=True)
+        vectors: list[list[float]] = []
+        for raw_vec in encoded:
+            vec = raw_vec.tolist() if hasattr(raw_vec, "tolist") else list(raw_vec)
+            if MATRYOSHKA_DIMENSIONS > 0 and len(vec) > MATRYOSHKA_DIMENSIONS:
+                vec = vec[:MATRYOSHKA_DIMENSIONS]
+                norm = np.linalg.norm(vec)
+                if norm > 0:
+                    vec = (vec / norm).tolist()
+            vectors.append(vec)
+        return vectors
+    return [_compute_embedding(t) for t in texts]
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -729,7 +765,7 @@ def health() -> dict[str, Any]:
 
 @app.post("/v1/config")
 def update_config(payload: dict[str, Any]) -> dict[str, Any]:
-    global _config, EMBEDDING_PROVIDER, EMBEDDING_API_KEY, LLM_PROVIDER, LLM_API_KEY, EMBEDDING_MODEL_NAME, EXTERNAL_EMBEDDING_BASE_URL, EXTERNAL_LLM_BASE_URL, LLM_MODEL_NAME, LLM_MAX_TOKENS, LLM_TEMPERATURE, SEARCH_TOP_K, SEARCH_SIMILARITY_THRESHOLD, _embedding_model, MATRYOSHKA_DIMENSIONS, HYBRID_SEARCH_ENABLED, RRF_K, RERANKING_ENABLED, RERANKER_MODEL_NAME, _reranker_model, OCR_ENABLED, OCR_FALLBACK_ONLY, OCR_LANGUAGE, HYDE_ENABLED, MULTI_QUERY_ENABLED, DECOMPOSITION_ENABLED, REFLECTION_ENABLED, COMPRESSION_ENABLED
+    global _config, EMBEDDING_PROVIDER, EMBEDDING_API_KEY, LLM_PROVIDER, LLM_API_KEY, EMBEDDING_MODEL_NAME, EXTERNAL_EMBEDDING_BASE_URL, EXTERNAL_LLM_BASE_URL, LLM_MODEL_NAME, LLM_MAX_TOKENS, LLM_TEMPERATURE, SEARCH_TOP_K, SEARCH_SIMILARITY_THRESHOLD, _embedding_model, _llm_warmed_cache, MATRYOSHKA_DIMENSIONS, HYBRID_SEARCH_ENABLED, RRF_K, RERANKING_ENABLED, RERANKER_MODEL_NAME, _reranker_model, OCR_ENABLED, OCR_FALLBACK_ONLY, OCR_LANGUAGE, HYDE_ENABLED, MULTI_QUERY_ENABLED, DECOMPOSITION_ENABLED, REFLECTION_ENABLED, COMPRESSION_ENABLED
 
     with _load_lock:
         try:
@@ -800,6 +836,7 @@ def update_config(payload: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/v1/reload")
 def reload_model() -> dict[str, Any]:
+    global _load_error
     with _load_lock:
         if _loading:
             return {"triggered": False, "reason": "Load already in progress."}
@@ -822,9 +859,15 @@ def perform_ocr(payload: dict[str, Any]) -> dict[str, Any]:
 
     try:
         image_data = base64.b64decode(image_b64)
-        image = Image.open(io.BytesIO(image_data))
-        text = pytesseract.image_to_string(image, lang=lang)
+        with Image.open(io.BytesIO(image_data)) as image:
+            text = pytesseract.image_to_string(image, lang=lang, timeout=30)
         return {"text": text}
+    except RuntimeError as exc:
+        if "timeout" in str(exc).lower():
+            logger.error("OCR computation timed out: %s", exc)
+            raise HTTPException(status_code=504, detail="OCR timed out after 30s")
+        logger.error("OCR computation failed: %s", exc)
+        raise HTTPException(status_code=500, detail=str(exc))
     except Exception as exc:
         logger.error("OCR computation failed: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -870,61 +913,74 @@ def embed_book(payload: dict[str, Any]) -> dict[str, Any]:
         max_idx = cursor.fetchone()[0]
         start_idx = (max_idx + 1) if max_idx is not None else 0
 
-        # Embed each chunk and insert
-        for i, chunk in enumerate(chunks):
-            chunk_text = chunk.get("text", "")
-            page_number = chunk.get("pageNumber")
-            chapter_title = chunk.get("chapterTitle")
+        # Batch-embed chunks and bulk-insert
+        embed_batch_size = 32
+        insert_with_blob_sql = (
+            """INSERT INTO book_embeddings
+               (book_id, user_id, chunk_index, chunk_text, embedding_vector, embedding_blob,
+                page_number, chapter_title, embedding_model)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"""
+        )
+        insert_legacy_sql = (
+            """INSERT INTO book_embeddings
+               (book_id, user_id, chunk_index, chunk_text, embedding_vector, page_number, chapter_title, embedding_model)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"""
+        )
 
-            if not chunk_text.strip():
-                with _active_embed_jobs_lock:
-                    _active_embed_jobs[job_id]["completedChunks"] = i + 1
-                continue
+        for batch_start in range(0, len(chunks), embed_batch_size):
+            batch_end = min(batch_start + embed_batch_size, len(chunks))
+            non_empty_entries: list[tuple[int, str, Any, Any]] = []
+            for idx in range(batch_start, batch_end):
+                chunk = chunks[idx]
+                chunk_text = chunk.get("text", "")
+                if chunk_text.strip():
+                    non_empty_entries.append((
+                        start_idx + idx,
+                        chunk_text,
+                        chunk.get("pageNumber"),
+                        chunk.get("chapterTitle"),
+                    ))
 
-            vector = _compute_embedding(chunk_text)
-            vector_json = json.dumps(vector)
-            vector_blob = pack_embedding(vector)
-
-            try:
-                cursor.execute(
-                    """INSERT INTO book_embeddings
-                       (book_id, user_id, chunk_index, chunk_text, embedding_vector, embedding_blob,
-                        page_number, chapter_title, embedding_model)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (
+            if non_empty_entries:
+                vectors = _compute_embeddings_batch([entry[1] for entry in non_empty_entries], batch_size=embed_batch_size)
+                rows_with_blob = []
+                rows_legacy = []
+                for (chunk_idx, chunk_text, page_number, chapter_title), vector in zip(non_empty_entries, vectors):
+                    vector_json = json.dumps(vector)
+                    vector_blob = pack_embedding(vector)
+                    rows_with_blob.append((
                         book_id,
                         user_id,
-                        start_idx + i,
+                        chunk_idx,
                         chunk_text,
                         vector_json,
                         vector_blob,
                         page_number,
                         chapter_title,
                         EMBEDDING_MODEL_NAME,
-                    ),
-                )
-            except Exception as insert_exc:
-                err = str(insert_exc).lower()
-                if "embedding_blob" not in err and "unknown column" not in err:
-                    raise
-                # Rolling upgrade before Flyway V159: column may not exist yet.
-                cursor.execute(
-                    """INSERT INTO book_embeddings
-                       (book_id, user_id, chunk_index, chunk_text, embedding_vector, page_number, chapter_title, embedding_model)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (
+                    ))
+                    rows_legacy.append((
                         book_id,
                         user_id,
-                        start_idx + i,
+                        chunk_idx,
                         chunk_text,
                         vector_json,
                         page_number,
                         chapter_title,
                         EMBEDDING_MODEL_NAME,
-                    ),
-                )
+                    ))
+
+                try:
+                    cursor.executemany(insert_with_blob_sql, rows_with_blob)
+                except Exception as insert_exc:
+                    err = str(insert_exc).lower()
+                    if "embedding_blob" not in err and "unknown column" not in err:
+                        raise
+                    # Rolling upgrade before Flyway V159: column may not exist yet.
+                    cursor.executemany(insert_legacy_sql, rows_legacy)
+
             with _active_embed_jobs_lock:
-                _active_embed_jobs[job_id]["completedChunks"] = i + 1
+                _active_embed_jobs[job_id]["completedChunks"] = batch_end
 
         conn.commit()
 
@@ -1350,6 +1406,8 @@ def search(payload: dict[str, Any]) -> dict[str, Any]:
     """Search across embedded books using a natural language query."""
     query = payload.get("query", "").strip()
     book_ids = payload.get("bookIds")  # Optional: limit to specific books
+    allowed_library_ids = payload.get("allowedLibraryIds")  # Optional: enforce accessible library IDs
+    include_staged = bool(payload.get("includeStaged", True))
     user_id = payload.get("userId")
     top_k = int(payload.get("topK") or SEARCH_TOP_K)
     display_top_k = int(payload.get("displayTopK") or top_k)
@@ -1429,7 +1487,9 @@ def search(payload: dict[str, Any]) -> dict[str, Any]:
             matryoshka_dimensions=MATRYOSHKA_DIMENSIONS,
             required_phrases=required_keywords,
             semantic_keywords=core_keywords,
-            is_index_request="index" in query.lower() or "table of contents" in query.lower()
+            is_index_request="index" in query.lower() or "table of contents" in query.lower(),
+            allowed_library_ids=allowed_library_ids,
+            include_staged=include_staged,
         )
 
     # 4. Run search pipeline
@@ -1598,9 +1658,16 @@ def test_llm(payload: dict[str, Any]) -> dict[str, Any]:
         return {"success": False, "message": f"Connection failed: {error_msg}"}
 
 
+_SAFE_MODEL_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _get_hf_hub_dir() -> str:
+    return os.path.join(os.getenv("HF_HOME", "/models/hf"), "hub")
+
+
 @app.get("/v1/models/embedding")
 def list_embedding_models() -> dict[str, Any]:
-    models_dir = "/models"
+    models_dir = _get_hf_hub_dir()
     result = []
     if os.path.exists(models_dir):
         for entry in os.listdir(models_dir):
@@ -1626,10 +1693,22 @@ def list_embedding_models() -> dict[str, Any]:
 
 @app.delete("/v1/models/embedding/{namespace}/{model_name:path}")
 def delete_embedding_model(namespace: str, model_name: str) -> dict[str, Any]:
+    if (
+        not _SAFE_MODEL_SEGMENT_RE.match(namespace)
+        or not _SAFE_MODEL_SEGMENT_RE.match(model_name)
+        or ".." in namespace
+        or ".." in model_name
+    ):
+        raise HTTPException(status_code=400, detail="Invalid embedding model identifier.")
+
+    models_dir = os.path.realpath(_get_hf_hub_dir())
     dir_name = f"models--{namespace}--{model_name}"
-    path = os.path.join("/models", dir_name)
-    if os.path.exists(path) and os.path.isdir(path):
-        shutil.rmtree(path)
+    target_path = os.path.realpath(os.path.join(models_dir, dir_name))
+    if os.path.dirname(target_path) != models_dir:
+        raise HTTPException(status_code=400, detail="Invalid embedding model path.")
+
+    if os.path.exists(target_path) and os.path.isdir(target_path):
+        shutil.rmtree(target_path)
         return {"status": "deleted"}
     return {"status": "not_found"}
 
