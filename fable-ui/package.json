@@ -1,6 +1,6 @@
 {
   "name": "app",
-  "version": "4.17.12",
+  "version": "4.17.13",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
