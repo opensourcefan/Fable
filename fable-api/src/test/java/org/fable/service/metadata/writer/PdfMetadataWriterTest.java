@@ -371,6 +371,40 @@ class PdfMetadataWriterTest {
         assertTrue(xmpContent.contains("<xmp:CreatorTool>Fable</xmp:CreatorTool>"));
     }
 
+    @Test
+    void saveMetadata_preservesLockedFieldsInXmpAndInfoDictionary() throws Exception {
+        File pdf = createEmptyPdf("locked-fields.pdf");
+
+        BookMetadataEntity meta = createBasicMetadata();
+        meta.setTitle("Locked Title");
+        meta.setTitleLocked(true);
+        meta.setSeriesName("Locked Saga");
+        meta.setSeriesNameLocked(true);
+        meta.setSeriesNumber(2f);
+        meta.setSeriesNumberLocked(true);
+        meta.setIsbn13("9781234567890");
+        meta.setIsbn13Locked(true);
+        meta.setAuthors(List.of(org.fable.model.entity.AuthorEntity.builder().name("Locked Author").build()));
+        meta.setAuthorsLocked(true);
+        meta.setCategories(Set.of(org.fable.model.entity.CategoryEntity.builder().name("Sci-Fi").build()));
+        meta.setCategoriesLocked(true);
+
+        writer.saveMetadataToFile(pdf, meta, null, new org.fable.model.MetadataClearFlags());
+
+        String xmpContent = readXmpContent(pdf);
+        assertTrue(xmpContent.contains("Locked Title"), "Locked title must be written to XMP");
+        assertTrue(xmpContent.contains("Locked Author"), "Locked author must be written to XMP");
+        assertTrue(xmpContent.contains("<fable:seriesName>Locked Saga</fable:seriesName>"), "Locked series must be written to XMP");
+        assertTrue(xmpContent.contains("<fable:isbn13>9781234567890</fable:isbn13>"), "Locked ISBN-13 must be written to XMP");
+        assertTrue(xmpContent.contains("Sci-Fi"), "Locked category must be written to XMP");
+
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            assertEquals("Locked Title", doc.getDocumentInformation().getTitle());
+            assertEquals("Locked Author", doc.getDocumentInformation().getAuthor());
+            assertEquals("Sci-Fi", doc.getDocumentInformation().getKeywords());
+        }
+    }
+
     // ========== Helper Methods ==========
 
     private File createEmptyPdf(String name) throws IOException {

@@ -97,9 +97,13 @@ public class CbxMetadataWriter implements MetadataWriter {
         }
 
         Path backupPath = createBackupFile(file);
-        Path extractDir = null;
+        if (backupPath == null) {
+            log.warn("Aborting CBX metadata write for {} because backup creation failed.", file.getName());
+            return;
+        }
         Path tempArchive = null;
         boolean writeSucceeded = false;
+        boolean restored = false;
 
         try {
             ComicInfo comicInfo = loadOrCreateComicInfo(file, isCbz, isCb7, isCbr);
@@ -118,15 +122,15 @@ public class CbxMetadataWriter implements MetadataWriter {
                 log.info("CbxMetadataWriter: Successfully converted CB7 to CBZ and wrote metadata: {}", file.getName());
             } else {
                 log.debug("CbxMetadataWriter: Writing ComicInfo.xml to RAR file: {}", file.getName());
-                tempArchive = updateRarArchive(file, xmlContent, extractDir);
+                tempArchive = updateRarArchive(file, xmlContent);
                 writeSucceeded = true;
                 log.info("CbxMetadataWriter: Successfully wrote metadata to RAR/CBZ file: {}", file.getName());
             }
         } catch (Exception e) {
-            restoreOriginalFile(backupPath, file);
+            restored = restoreOriginalFile(backupPath, file);
             log.warn("Failed to write metadata for {}: {}", file.getName(), e.getMessage(), e);
         } finally {
-            cleanupTempFiles(tempArchive, extractDir, backupPath, writeSucceeded);
+            cleanupTempFiles(tempArchive, backupPath, writeSucceeded || restored);
         }
     }
 
@@ -149,12 +153,19 @@ public class CbxMetadataWriter implements MetadataWriter {
     }
 
     private Path createBackupFile(File file) {
+        Path backupPath = null;
         try {
-            Path backupPath = Files.createTempFile(file.getParentFile().toPath(), "cbx_backup_", ".bak");
+            backupPath = Files.createTempFile(file.getParentFile().toPath(), ".cbx_backup_", ".bak");
             Files.copy(file.toPath(), backupPath, StandardCopyOption.REPLACE_EXISTING);
             return backupPath;
         } catch (Exception ex) {
             log.warn("Unable to create backup for {}: {}", file.getAbsolutePath(), ex.getMessage(), ex);
+            if (backupPath != null) {
+                try {
+                    Files.deleteIfExists(backupPath);
+                } catch (Exception ignored) {
+                }
+            }
             return null;
         }
     }
@@ -597,7 +608,7 @@ public class CbxMetadataWriter implements MetadataWriter {
         }
     }
 
-    private Path updateRarArchive(File originalRar, byte[] xmlContent, Path extractDir) throws Exception {
+    private Path updateRarArchive(File originalRar, byte[] xmlContent) throws Exception {
         String rarCommand = System.getenv("FABLE_RAR_BIN");
         if (rarCommand == null || rarCommand.isBlank()) {
             rarCommand = System.getenv().getOrDefault("BOOKLORE_RAR_BIN", "rar");
@@ -605,67 +616,84 @@ public class CbxMetadataWriter implements MetadataWriter {
         boolean rarAvailable = checkRarAvailability(rarCommand);
 
         if (rarAvailable) {
-            return updateRarWithCommand(originalRar, xmlContent, rarCommand, extractDir);
+            return updateRarWithCommand(originalRar, xmlContent, rarCommand);
         } else {
             log.warn("`rar` binary not found. Falling back to CBZ conversion for {}", originalRar.getName());
             return convertRarToZipArchive(originalRar, xmlContent);
         }
     }
 
-    private Path updateRarWithCommand(File originalRar, byte[] xmlContent, String rarCommand, Path extractDir) throws Exception {
-        extractDir = Files.createTempDirectory("cbx_rar_");
-        extractRarContents(originalRar, extractDir);
-
-        Path xmlPath = extractDir.resolve("ComicInfo.xml");
-        Files.write(xmlPath, xmlContent);
-
-        Path targetRar = originalRar.toPath().toAbsolutePath().normalize();
-        String safeCommand = isExecutableSafe(rarCommand) ? rarCommand : "rar";
-        ProcessBuilder processBuilder = new ProcessBuilder(safeCommand, "a", "-idq", "-ep1", "-ma5", targetRar.toString(), ".");
-        processBuilder.directory(extractDir.toFile());
-        processBuilder.redirectErrorStream(true);
-        Process process = processBuilder.start();
-        closeStdinQuietly(process);
-        AtomicBoolean timedOut = new AtomicBoolean(false);
-        ScheduledFuture<?> watchdog = WATCHDOG_EXECUTOR.schedule(() -> {
-            timedOut.set(true);
-            destroyProcessTreeForcibly(process);
-        }, RAR_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-        int exitCode;
+    private Path updateRarWithCommand(File originalRar, byte[] xmlContent, String rarCommand) throws Exception {
+        Path localExtractDir = Files.createTempDirectory("cbx_rar_");
+        Path tempRar = null;
         try {
-            // Drain stdout/stderr so the process is never blocked on a full pipe buffer;
-            // watchdog guarantees transferTo() unblocks if the subprocess stalls.
-            try (InputStream ignored = process.getInputStream()) {
-                ignored.transferTo(OutputStream.nullOutputStream());
-            } catch (IOException ioEx) {
-                if (!timedOut.get()) {
-                    throw ioEx;
+            extractRarContents(originalRar, localExtractDir);
+
+            Path xmlPath = localExtractDir.resolve("ComicInfo.xml");
+            Files.write(xmlPath, xmlContent);
+
+            Path targetRar = originalRar.toPath().toAbsolutePath().normalize();
+            tempRar = Files.createTempFile(targetRar.getParent(), ".cbx_edit_", ".cbr");
+            // Delete the empty placeholder so `rar a` builds a fresh sibling archive cleanly
+            Files.deleteIfExists(tempRar);
+
+            String safeCommand = isExecutableSafe(rarCommand) ? rarCommand : "rar";
+            ProcessBuilder processBuilder = new ProcessBuilder(safeCommand, "a", "-idq", "-ep1", "-ma5", tempRar.toAbsolutePath().normalize().toString(), ".");
+            processBuilder.directory(localExtractDir.toFile());
+            processBuilder.redirectErrorStream(true);
+            Process process = processBuilder.start();
+            closeStdinQuietly(process);
+            AtomicBoolean timedOut = new AtomicBoolean(false);
+            ScheduledFuture<?> watchdog = WATCHDOG_EXECUTOR.schedule(() -> {
+                timedOut.set(true);
+                destroyProcessTreeForcibly(process);
+            }, RAR_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            int exitCode;
+            try {
+                // Drain stdout/stderr so the process is never blocked on a full pipe buffer;
+                // watchdog guarantees transferTo() unblocks if the subprocess stalls.
+                try (InputStream ignored = process.getInputStream()) {
+                    ignored.transferTo(OutputStream.nullOutputStream());
+                } catch (IOException ioEx) {
+                    if (!timedOut.get()) {
+                        throw ioEx;
+                    }
+                }
+                if (timedOut.get() || !process.waitFor(RAR_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    destroyProcessTreeForcibly(process);
+                    log.warn("RAR process timed out after {} s for {}. Falling back to CBZ conversion.",
+                            RAR_PROCESS_TIMEOUT_SECONDS, originalRar.getName());
+                    return convertRarToZipArchive(originalRar, xmlContent);
+                }
+                exitCode = process.exitValue();
+            } catch (InterruptedException e) {
+                destroyProcessTreeForcibly(process);
+                Thread.currentThread().interrupt();
+                throw new IOException("RAR process interrupted for: " + originalRar.getName(), e);
+            } finally {
+                watchdog.cancel(false);
+                if (process.isAlive()) {
+                    destroyProcessTreeForcibly(process);
                 }
             }
-            if (timedOut.get() || !process.waitFor(RAR_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                destroyProcessTreeForcibly(process);
-                log.warn("RAR process timed out after {} s for {}. Falling back to CBZ conversion.",
-                        RAR_PROCESS_TIMEOUT_SECONDS, originalRar.getName());
+
+            if (exitCode == 0 && Files.exists(tempRar) && Files.size(tempRar) > 0) {
+                replaceFileAtomic(tempRar, targetRar);
+                tempRar = null;
+                return null;
+            } else {
+                log.warn("RAR creation failed with exit code {}. Falling back to CBZ conversion for {}", exitCode, originalRar.getName());
                 return convertRarToZipArchive(originalRar, xmlContent);
             }
-            exitCode = process.exitValue();
-        } catch (InterruptedException e) {
-            destroyProcessTreeForcibly(process);
-            Thread.currentThread().interrupt();
-            throw new IOException("RAR process interrupted for: " + originalRar.getName(), e);
         } finally {
-            watchdog.cancel(false);
-            if (process.isAlive()) {
-                destroyProcessTreeForcibly(process);
+            if (tempRar != null) {
+                try {
+                    Files.deleteIfExists(tempRar);
+                } catch (Exception ignored) {
+                }
             }
-        }
-
-        if (exitCode == 0) {
-            return null;
-        } else {
-            log.warn("RAR creation failed with exit code {}. Falling back to CBZ conversion for {}", exitCode, originalRar.getName());
-            return convertRarToZipArchive(originalRar, xmlContent);
+            deleteDirectoryRecursively(localExtractDir);
         }
     }
 
@@ -768,18 +796,21 @@ public class CbxMetadataWriter implements MetadataWriter {
         }
     }
 
-    private void restoreOriginalFile(Path backupPath, File targetFile) {
+    private boolean restoreOriginalFile(Path backupPath, File targetFile) {
+        if (backupPath == null) {
+            return false;
+        }
         try {
-            if (backupPath != null) {
-                Files.copy(backupPath, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                log.info("Restored original file from backup after failure: {}", targetFile.getAbsolutePath());
-            }
+            Files.copy(backupPath, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            log.info("Restored original file from backup after failure: {}", targetFile.getAbsolutePath());
+            return true;
         } catch (Exception restoreException) {
             log.warn("Failed to restore original file from backup: {} -> {}", backupPath, targetFile.getAbsolutePath(), restoreException);
+            return false;
         }
     }
 
-    private void cleanupTempFiles(Path tempArchive, Path extractDir, Path backupPath, boolean writeSucceeded) {
+    private void cleanupTempFiles(Path tempArchive, Path backupPath, boolean canDeleteBackup) {
         if (tempArchive != null) {
             try {
                 Files.deleteIfExists(tempArchive);
@@ -788,11 +819,7 @@ public class CbxMetadataWriter implements MetadataWriter {
             }
         }
 
-        if (extractDir != null) {
-            deleteDirectoryRecursively(extractDir);
-        }
-
-        if (writeSucceeded && backupPath != null) {
+        if (canDeleteBackup && backupPath != null) {
             try {
                 Files.deleteIfExists(backupPath);
             } catch (Exception e) {

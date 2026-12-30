@@ -38,6 +38,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -59,7 +60,7 @@ public class EpubMetadataWriter implements MetadataWriter {
             return;
         }
 
-        File backupFile = new File(epubFile.getParentFile(), epubFile.getName() + ".bak");
+        File backupFile = new File(epubFile.getParentFile(), "." + epubFile.getName() + ".bak");
         try {
             Files.copy(epubFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ex) {
@@ -67,6 +68,9 @@ public class EpubMetadataWriter implements MetadataWriter {
             return;
         }
         Path tempDir = null;
+        File tempEpub = null;
+        boolean writeSucceeded = false;
+        boolean restored = false;
         try {
             tempDir = Files.createTempDirectory("epub_edit_" + UUID.randomUUID());
             try (ZipFile zipFile = new ZipFile(epubFile)) {
@@ -221,16 +225,18 @@ public class EpubMetadataWriter implements MetadataWriter {
                 transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
                 transformer.transform(new DOMSource(opfDoc), new StreamResult(opfFile));
 
-                File tempEpub = new File(epubFile.getParentFile(), epubFile.getName() + ".tmp");
+                tempEpub = new File(epubFile.getParentFile(), "." + epubFile.getName() + "." + UUID.randomUUID() + ".tmp");
                 try (ZipFile tempZipFile = new ZipFile(tempEpub)) {
                     addFolderContentsToZip(tempZipFile, tempDir.toFile(), tempDir.toFile());
                 }
 
-                if (!epubFile.delete()) throw new IOException("Could not delete original EPUB");
-                if (!tempEpub.renameTo(epubFile)) throw new IOException("Could not rename temp EPUB");
+                replaceFileAtomic(tempEpub.toPath(), epubFile.toPath());
+                tempEpub = null;
+                writeSucceeded = true;
 
                 log.info("Metadata updated in EPUB: {}", epubFile.getName());
             } else {
+                writeSucceeded = true;
                 log.info("No changes detected. Skipping EPUB write for: {}", epubFile.getName());
             }
         } catch (Exception e) {
@@ -238,16 +244,24 @@ public class EpubMetadataWriter implements MetadataWriter {
             if (backupFile.exists()) {
                 try {
                     Files.copy(backupFile.toPath(), epubFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    restored = true;
                     log.info("Restored EPUB from backup: {}", epubFile.getName());
                 } catch (IOException io) {
                     log.error("Failed to restore EPUB from backup for {}: {}", epubFile.getName(), io.getMessage(), io);
                 }
             }
         } finally {
+            if (tempEpub != null && tempEpub.exists()) {
+                try {
+                    Files.deleteIfExists(tempEpub.toPath());
+                } catch (IOException ex) {
+                    log.warn("Failed to delete temp EPUB for {}: {}", epubFile.getName(), ex.getMessage());
+                }
+            }
             if (tempDir != null) {
                 deleteDirectoryRecursively(tempDir);
             }
-            if (backupFile.exists()) {
+            if ((writeSucceeded || restored) && backupFile.exists()) {
                 try {
                     Files.delete(backupFile.toPath());
                 } catch (IOException ex) {
@@ -353,9 +367,20 @@ public class EpubMetadataWriter implements MetadataWriter {
     }
 
     private void replaceCoverImageInternal(BookEntity bookEntity, byte[] coverData, String source) {
-        Path tempDir = null;
+        File epubFile = new File(bookEntity.getFullFilePath().toUri());
+        File backupFile = new File(epubFile.getParentFile(), "." + epubFile.getName() + ".bak");
         try {
-            File epubFile = new File(bookEntity.getFullFilePath().toUri());
+            Files.copy(epubFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ex) {
+            log.warn("Failed to create backup of EPUB {} before cover update: {}", epubFile.getName(), ex.getMessage());
+            return;
+        }
+
+        Path tempDir = null;
+        File tempEpub = null;
+        boolean writeSucceeded = false;
+        boolean restored = false;
+        try {
             tempDir = Files.createTempDirectory("epub_cover_" + UUID.randomUUID());
 
             try (ZipFile zipFile = new ZipFile(epubFile)) {
@@ -364,6 +389,7 @@ public class EpubMetadataWriter implements MetadataWriter {
 
             File opfFile = findOpfFile(tempDir.toFile());
             if (opfFile == null) {
+                writeSucceeded = true;
                 log.warn("OPF file not found in EPUB: {}", epubFile.getName());
                 return;
             }
@@ -379,22 +405,54 @@ public class EpubMetadataWriter implements MetadataWriter {
             transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
             transformer.transform(new DOMSource(opfDoc), new StreamResult(opfFile));
 
-            File tempEpub = new File(epubFile.getParentFile(), epubFile.getName() + ".tmp");
+            tempEpub = new File(epubFile.getParentFile(), "." + epubFile.getName() + "." + UUID.randomUUID() + ".tmp");
             try (ZipFile tempZipFile = new ZipFile(tempEpub)) {
                 addFolderContentsToZip(tempZipFile, tempDir.toFile(), tempDir.toFile());
             }
 
-            if (!epubFile.delete()) throw new IOException("Could not delete original EPUB");
-            if (!tempEpub.renameTo(epubFile)) throw new IOException("Could not rename temp EPUB");
+            replaceFileAtomic(tempEpub.toPath(), epubFile.toPath());
+            tempEpub = null;
+            writeSucceeded = true;
 
             log.info("Cover image updated in EPUB from {}: {}", source, epubFile.getName());
 
         } catch (Exception e) {
             log.warn("Failed to update EPUB cover image from {}: {}", source, e.getMessage(), e);
+            if (backupFile.exists()) {
+                try {
+                    Files.copy(backupFile.toPath(), epubFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    restored = true;
+                    log.info("Restored EPUB from backup after cover update failure: {}", epubFile.getName());
+                } catch (IOException io) {
+                    log.error("Failed to restore EPUB from backup for {}: {}", epubFile.getName(), io.getMessage(), io);
+                }
+            }
         } finally {
+            if (tempEpub != null && tempEpub.exists()) {
+                try {
+                    Files.deleteIfExists(tempEpub.toPath());
+                } catch (IOException ex) {
+                    log.warn("Failed to delete temp EPUB for {}: {}", epubFile.getName(), ex.getMessage());
+                }
+            }
             if (tempDir != null) {
                 deleteDirectoryRecursively(tempDir);
             }
+            if ((writeSucceeded || restored) && backupFile.exists()) {
+                try {
+                    Files.delete(backupFile.toPath());
+                } catch (IOException ex) {
+                    log.warn("Failed to delete backup for {}: {}", epubFile.getName(), ex.getMessage());
+                }
+            }
+        }
+    }
+
+    private static void replaceFileAtomic(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

@@ -12,7 +12,11 @@ import org.apache.xmpbox.schema.DublinCoreSchema;
 import org.apache.xmpbox.xml.XmpSerializer;
 import org.fable.model.MetadataClearFlags;
 import org.fable.model.dto.settings.MetadataPersistenceSettings;
+import org.fable.model.entity.AuthorEntity;
 import org.fable.model.entity.BookMetadataEntity;
+import org.fable.model.entity.CategoryEntity;
+import org.fable.model.entity.MoodEntity;
+import org.fable.model.entity.TagEntity;
 import org.fable.model.enums.BookFileType;
 import org.fable.service.appsettings.AppSettingService;
 import org.fable.util.SecureXmlUtils;
@@ -57,49 +61,67 @@ public class PdfMetadataWriter implements MetadataWriter {
         }
 
         Path filePath = file.toPath();
+        Path parentDir = filePath.getParent();
         Path backupPath = null;
-        boolean backupCreated = false;
-        File tempFile = null;
+        Path tempFilePath = null;
+        boolean writeSucceeded = false;
+        boolean restored = false;
 
         try {
-            String prefix = "pdfBackup-" + UUID.randomUUID() + "-";
-            backupPath = Files.createTempFile(prefix, ".pdf");
+            backupPath = Files.createTempFile(parentDir, ".fable_pdf_bak_", ".pdf");
             Files.copy(filePath, backupPath, StandardCopyOption.REPLACE_EXISTING);
-            backupCreated = true;
         } catch (IOException e) {
-            log.warn("Could not create PDF temp backup for {}: {}", file.getName(), e.getMessage());
+            log.warn("Could not create PDF backup for {}; aborting metadata write: {}", file.getName(), e.getMessage());
+            if (backupPath != null) {
+                try {
+                    Files.deleteIfExists(backupPath);
+                } catch (IOException ignored) {
+                }
+            }
+            return;
         }
 
         try (PDDocument pdf = Loader.loadPDF(file, IOUtils.createTempFileOnlyStreamCache())) {
             pdf.setAllSecurityToBeRemoved(true);
             applyMetadataToDocument(pdf, metadataEntity, clear);
-            tempFile = File.createTempFile("pdfmeta-", ".pdf");
+            tempFilePath = Files.createTempFile(parentDir, ".fable_pdf_tmp_", ".pdf");
             // PDFBox 3.x saves in compressed mode by default
-            pdf.save(tempFile);
-            Files.move(tempFile.toPath(), filePath, StandardCopyOption.REPLACE_EXISTING);
-            tempFile = null; // Prevent deletion in finally block after successful move
+            pdf.save(tempFilePath.toFile());
+            replaceFileAtomic(tempFilePath, filePath);
+            tempFilePath = null; // Prevent deletion in finally block after successful move
+            writeSucceeded = true;
             log.info("Successfully embedded metadata into PDF: {}", file.getName());
         } catch (Exception e) {
             log.warn("Failed to write metadata to PDF {}: {}", file.getName(), e.getMessage(), e);
-            if (backupCreated) {
-                try {
-                    Files.copy(backupPath, filePath, StandardCopyOption.REPLACE_EXISTING);
-                    log.info("Restored PDF {} from temp backup after failure", file.getName());
-                } catch (IOException ex) {
-                    log.error("Failed to restore PDF temp backup for {}: {}", file.getName(), ex.getMessage(), ex);
-                }
+            try {
+                Files.copy(backupPath, filePath, StandardCopyOption.REPLACE_EXISTING);
+                restored = true;
+                log.info("Restored PDF {} from backup after failure", file.getName());
+            } catch (IOException ex) {
+                log.error("Failed to restore PDF backup for {}: {}", file.getName(), ex.getMessage(), ex);
             }
         } finally {
-            if (tempFile != null && tempFile.exists()) {
-                tempFile.delete();
+            if (tempFilePath != null) {
+                try {
+                    Files.deleteIfExists(tempFilePath);
+                } catch (IOException ignored) {
+                }
             }
-            if (backupCreated) {
+            if ((writeSucceeded || restored) && backupPath != null) {
                 try {
                     Files.deleteIfExists(backupPath);
                 } catch (IOException e) {
-                    log.warn("Could not delete PDF temp backup for {}: {}", file.getName(), e.getMessage());
+                    log.warn("Could not delete PDF backup for {}: {}", file.getName(), e.getMessage());
                 }
             }
+        }
+    }
+
+    private static void replaceFileAtomic(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -129,82 +151,122 @@ public class PdfMetadataWriter implements MetadataWriter {
     // Maximum length for PDF Info Dictionary keywords (some older PDF specs limit to 255 bytes)
     private static final int MAX_INFO_KEYWORDS_LENGTH = 255;
 
+    private static boolean shouldClearField(boolean clearRequested, Boolean locked) {
+        return clearRequested && !Boolean.TRUE.equals(locked);
+    }
+
+    private static <T> T resolveFieldValue(T value, boolean clearRequested, Boolean locked) {
+        return shouldClearField(clearRequested, locked) ? null : value;
+    }
+
+    private static Set<String> extractNames(Collection<?> entities) {
+        if (entities == null || entities.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (Object item : entities) {
+            if (item instanceof AuthorEntity a && a.getName() != null) names.add(a.getName());
+            else if (item instanceof CategoryEntity c && c.getName() != null) names.add(c.getName());
+            else if (item instanceof MoodEntity m && m.getName() != null) names.add(m.getName());
+            else if (item instanceof TagEntity t && t.getName() != null) names.add(t.getName());
+        }
+        return names;
+    }
+
     private void applyMetadataToDocument(PDDocument pdf, BookMetadataEntity entity, MetadataClearFlags clear) {
         PDDocumentInformation info = pdf.getDocumentInformation();
-        MetadataCopyHelper helper = new MetadataCopyHelper(entity);
+
+        // When rebuilding PDF metadata/XMP from the authoritative DB entity, locked fields
+        // must still be serialized (locks protect DB values from incoming scrapes; they must
+        // never cause locked values to be wiped out of the PDF's Info Dictionary or XMP).
+        Set<String> categories = shouldClearField(clear != null && clear.isCategories(), entity.getCategoriesLocked())
+                ? Set.of()
+                : extractNames(entity.getCategories());
+        String title = resolveFieldValue(entity.getTitle(), clear != null && clear.isTitle(), entity.getTitleLocked());
+        String publisher = resolveFieldValue(entity.getPublisher(), clear != null && clear.isPublisher(), entity.getPublisherLocked());
+        Set<String> authors = shouldClearField(clear != null && clear.isAuthors(), entity.getAuthorsLocked())
+                ? Set.of()
+                : extractNames(entity.getAuthors());
+        java.time.LocalDate publishedDate = resolveFieldValue(entity.getPublishedDate(), clear != null && clear.isPublishedDate(), entity.getPublishedDateLocked());
+        String description = resolveFieldValue(entity.getDescription(), clear != null && clear.isDescription(), entity.getDescriptionLocked());
+        String language = resolveFieldValue(entity.getLanguage(), clear != null && clear.isLanguage(), entity.getLanguageLocked());
 
         // Build categories-only keywords for PDF legacy compatibility (Info Dictionary)
         // Moods and tags are stored separately in XMP fable namespace, so they should NOT be in Info Dict keywords
         StringBuilder keywordsBuilder = new StringBuilder();
-        helper.copyCategories(clear != null && clear.isCategories(), cats -> {
-            if (cats != null && !cats.isEmpty()) {
-                keywordsBuilder.append(String.join("; ", cats));
-            }
-        });
+        if (!categories.isEmpty()) {
+            keywordsBuilder.append(String.join("; ", categories));
+        }
 
-        helper.copyTitle(clear != null && clear.isTitle(), title -> info.setTitle(title != null ? title : ""));
-        helper.copyPublisher(clear != null && clear.isPublisher(), pub -> info.setProducer(pub != null ? pub : ""));
-        helper.copyAuthors(clear != null && clear.isAuthors(), authors -> info.setAuthor(authors != null ? String.join(", ", authors) : ""));
-        helper.copyPublishedDate(clear != null && clear.isPublishedDate(), date -> {
+        if (title != null || shouldClearField(clear != null && clear.isTitle(), entity.getTitleLocked())) {
+            info.setTitle(title != null ? title : "");
+        }
+        if (publisher != null || shouldClearField(clear != null && clear.isPublisher(), entity.getPublisherLocked())) {
+            info.setProducer(publisher != null ? publisher : "");
+        }
+        if (!authors.isEmpty() || shouldClearField(clear != null && clear.isAuthors(), entity.getAuthorsLocked())) {
+            info.setAuthor(!authors.isEmpty() ? String.join(", ", authors) : "");
+        }
+        if (publishedDate != null || shouldClearField(clear != null && clear.isPublishedDate(), entity.getPublishedDateLocked())) {
             Calendar cal = Calendar.getInstance();
-            cal.setTimeInMillis((date != null ? date : ZonedDateTime.now().toLocalDate())
+            cal.setTimeInMillis((publishedDate != null ? publishedDate : ZonedDateTime.now().toLocalDate())
                     .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
             info.setCreationDate(cal);
-        });
-        
-        // Truncate keywords for legacy PDF Info Dictionary (255 byte limit in older specs)
-        String keywords = keywordsBuilder.toString();
-        if (keywords.length() > MAX_INFO_KEYWORDS_LENGTH) {
-            keywords = keywords.substring(0, MAX_INFO_KEYWORDS_LENGTH - 3) + "...";
-            log.debug("PDF keywords truncated from {} to {} characters for legacy compatibility", 
-                keywordsBuilder.length(), keywords.length());
         }
-        info.setKeywords(keywords);
+
+        // Truncate keywords for legacy PDF Info Dictionary (255 byte limit in older specs)
+        if (!categories.isEmpty() || shouldClearField(clear != null && clear.isCategories(), entity.getCategoriesLocked())) {
+            String keywords = keywordsBuilder.toString();
+            if (keywords.length() > MAX_INFO_KEYWORDS_LENGTH) {
+                keywords = keywords.substring(0, MAX_INFO_KEYWORDS_LENGTH - 3) + "...";
+                log.debug("PDF keywords truncated from {} to {} characters for legacy compatibility",
+                        keywordsBuilder.length(), keywords.length());
+            }
+            info.setKeywords(keywords);
+        }
 
         try {
             XMPMetadata xmp = XMPMetadata.createXMPMetadata();
             DublinCoreSchema dc = xmp.createAndAddDublinCoreSchema();
 
-            helper.copyTitle(clear != null && clear.isTitle(), title -> dc.setTitle(title != null ? title : ""));
-            helper.copyDescription(clear != null && clear.isDescription(), desc -> dc.setDescription(desc != null ? desc : ""));
-            helper.copyPublisher(clear != null && clear.isPublisher(), pub -> dc.addPublisher(pub != null ? pub : ""));
-            
+            if (title != null) {
+                dc.setTitle(title);
+            }
+            if (description != null) {
+                dc.setDescription(description);
+            }
+            if (publisher != null) {
+                dc.addPublisher(publisher);
+            }
+
             // Write language as provided by user
-            helper.copyLanguage(clear != null && clear.isLanguage(), lang -> {
-                if (lang != null && !lang.isBlank()) {
-                    dc.addLanguage(lang);
-                }
-            });
-            
+            if (language != null && !language.isBlank()) {
+                dc.addLanguage(language);
+            }
+
             // Use date-only format for dc:date (YYYY-MM-DD)
-            helper.copyPublishedDate(clear != null && clear.isPublishedDate(), date -> {
-                if (date != null) {
-                    // XMPBox requires Calendar, but we can create one with just the date (no time)
-                    Calendar cal = Calendar.getInstance();
-                    cal.clear(); // Clear time fields
-                    cal.set(date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth());
-                    dc.addDate(cal);
-                }
-            });
+            if (publishedDate != null) {
+                // XMPBox requires Calendar, but we can create one with just the date (no time)
+                Calendar cal = Calendar.getInstance();
+                cal.clear(); // Clear time fields
+                cal.set(publishedDate.getYear(), publishedDate.getMonthValue() - 1, publishedDate.getDayOfMonth());
+                dc.addDate(cal);
+            }
 
             // Clean author names (normalize whitespace)
-            helper.copyAuthors(clear != null && clear.isAuthors(), authors -> {
-                if (authors != null && !authors.isEmpty()) {
-                    authors.stream()
+            if (!authors.isEmpty()) {
+                authors.stream()
                         .map(name -> name.replaceAll("\\s+", " ").trim())
                         .filter(name -> !name.isBlank())
                         .forEach(dc::addCreator);
-                }
-            });
+            }
 
             // Add categories as dc:subject
-            helper.copyCategories(clear != null && clear.isCategories(), cats -> {
-                if (cats != null && !cats.isEmpty()) {
-                    cats.forEach(dc::addSubject);
-                }
-            });
-            
-            // Note: Fable custom fields (subtitle, ratings, moods, tags as separate field) 
+            if (!categories.isEmpty()) {
+                categories.forEach(dc::addSubject);
+            }
+
+            // Note: Fable custom fields (subtitle, ratings, moods, tags as separate field)
             // are added via raw XML manipulation in addCustomIdentifiersToXmp to avoid XMPBox namespace issues
             // Moods and tags are stored separately in fable namespace to avoid confusion with categories
 
@@ -212,7 +274,7 @@ public class PdfMetadataWriter implements MetadataWriter {
             new XmpSerializer().serialize(xmp, baos, true);
             byte[] baseXmpBytes = baos.toByteArray();
 
-            byte[] newXmpBytes = addCustomIdentifiersToXmp(baseXmpBytes, entity, helper, clear);
+            byte[] newXmpBytes = addCustomIdentifiersToXmp(baseXmpBytes, entity, clear);
 
             byte[] existingXmpBytes = null;
             PDMetadata existingMetadata = pdf.getDocumentCatalog().getMetadata();
@@ -247,7 +309,7 @@ public class PdfMetadataWriter implements MetadataWriter {
      * - XMP Basic (xmp:) for metadata dates, creator tool
      * - Fable (fable:) for series, subtitle, ISBNs, external IDs, ratings, moods, tags, page count
      */
-    private byte[] addCustomIdentifiersToXmp(byte[] xmpBytes, BookMetadataEntity metadata, MetadataCopyHelper helper, MetadataClearFlags clear) throws Exception {
+    private byte[] addCustomIdentifiersToXmp(byte[] xmpBytes, BookMetadataEntity metadata, MetadataClearFlags clear) throws Exception {
         DocumentBuilder builder = SecureXmlUtils.createSecureDocumentBuilder(true);
         Document doc = builder.parse(new ByteArrayInputStream(xmpBytes));
 
@@ -264,10 +326,11 @@ public class PdfMetadataWriter implements MetadataWriter {
         String nowIso = ZonedDateTime.now().format(java.time.format.DateTimeFormatter.ISO_INSTANT);
         xmpBasicDescription.appendChild(createXmpElement(doc, "xmp:MetadataDate", nowIso));
         xmpBasicDescription.appendChild(createXmpElement(doc, "xmp:ModifyDate", nowIso));
-        if (metadata.getPublishedDate() != null) {
+        java.time.LocalDate publishedDate = resolveFieldValue(metadata.getPublishedDate(), clear != null && clear.isPublishedDate(), metadata.getPublishedDateLocked());
+        if (publishedDate != null) {
             // Use date-only format (YYYY-MM-DD) when we only have a date, not a full timestamp
-            xmpBasicDescription.appendChild(createXmpElement(doc, "xmp:CreateDate", 
-                    metadata.getPublishedDate().toString()));
+            xmpBasicDescription.appendChild(createXmpElement(doc, "xmp:CreateDate",
+                    publishedDate.toString()));
         }
 
         rdfRoot.appendChild(xmpBasicDescription);
@@ -282,115 +345,74 @@ public class PdfMetadataWriter implements MetadataWriter {
         if (hasValidSeries(metadata, clear)) {
             appendFableElement(doc, fableDescription, "seriesName", metadata.getSeriesName());
             appendFableElement(doc, fableDescription, "seriesNumber", formatSeriesNumber(metadata.getSeriesNumber()));
-            
+
             // Series total is optional, only write if > 0
-            if (metadata.getSeriesTotal() != null && metadata.getSeriesTotal() > 0) {
-                helper.copySeriesTotal(clear != null && clear.isSeriesTotal(), total -> {
-                    if (total != null && total > 0) {
-                        appendFableElement(doc, fableDescription, "seriesTotal", total.toString());
-                    }
-                });
+            Integer seriesTotal = resolveFieldValue(metadata.getSeriesTotal(), clear != null && clear.isSeriesTotal(), metadata.getSeriesTotalLocked());
+            if (seriesTotal != null && seriesTotal > 0) {
+                appendFableElement(doc, fableDescription, "seriesTotal", seriesTotal.toString());
             }
         }
 
-        // Subtitle
-        helper.copySubtitle(clear != null && clear.isSubtitle(), subtitle -> {
-            if (subtitle != null && !subtitle.isBlank()) {
-                appendFableElement(doc, fableDescription, "subtitle", subtitle);
-            }
-        });
-
-        // ISBN Identifiers
-        helper.copyIsbn13(clear != null && clear.isIsbn13(), isbn -> {
-            if (isbn != null && !isbn.isBlank()) {
-                appendFableElement(doc, fableDescription, "isbn13", isbn);
-            }
-        });
-
-        helper.copyIsbn10(clear != null && clear.isIsbn10(), isbn -> {
-            if (isbn != null && !isbn.isBlank()) {
-                appendFableElement(doc, fableDescription, "isbn10", isbn);
-            }
-        });
-
-        // External IDs (only if not blank)
-        helper.copyGoogleId(clear != null && clear.isGoogleId(), id -> {
-            if (id != null && !id.isBlank()) {
-                appendFableElement(doc, fableDescription, "googleId", id);
-            }
-        });
-
-        helper.copyGoodreadsId(clear != null && clear.isGoodreadsId(), id -> {
-            String normalizedId = normalizeGoodreadsId(id);
-            if (normalizedId != null && !normalizedId.isBlank()) {
-                appendFableElement(doc, fableDescription, "goodreadsId", normalizedId);
-            }
-        });
-
-        helper.copyHardcoverId(clear != null && clear.isHardcoverId(), id -> {
-            if (id != null && !id.isBlank()) {
-                appendFableElement(doc, fableDescription, "hardcoverId", id);
-            }
-        });
-
-        helper.copyHardcoverBookId(clear != null && clear.isHardcoverBookId(), id -> {
-            if (id != null && !id.isBlank()) {
-                appendFableElement(doc, fableDescription, "hardcoverBookId", id);
-            }
-        });
-
-        helper.copyAsin(clear != null && clear.isAsin(), id -> {
-            if (id != null && !id.isBlank()) {
-                appendFableElement(doc, fableDescription, "asin", id);
-            }
-        });
-
-        helper.copyComicvineId(clear != null && clear.isComicvineId(), id -> {
-            if (id != null && !id.isBlank()) {
-                appendFableElement(doc, fableDescription, "comicvineId", id);
-            }
-        });
-
-        helper.copyLubimyczytacId(clear != null && clear.isLubimyczytacId(), id -> {
-            if (id != null && !id.isBlank()) {
-                appendFableElement(doc, fableDescription, "lubimyczytacId", id);
-            }
-        });
-
-        helper.copyRanobedbId(clear != null && clear.isRanobedbId(), id -> {
-            if (id != null && !id.isBlank()) {
-                appendFableElement(doc, fableDescription, "ranobedbId", id);
-            }
-        });
+        appendNonBlankFable(doc, fableDescription, "subtitle",
+                resolveFieldValue(metadata.getSubtitle(), clear != null && clear.isSubtitle(), metadata.getSubtitleLocked()));
+        appendNonBlankFable(doc, fableDescription, "isbn13",
+                resolveFieldValue(metadata.getIsbn13(), clear != null && clear.isIsbn13(), metadata.getIsbn13Locked()));
+        appendNonBlankFable(doc, fableDescription, "isbn10",
+                resolveFieldValue(metadata.getIsbn10(), clear != null && clear.isIsbn10(), metadata.getIsbn10Locked()));
+        appendNonBlankFable(doc, fableDescription, "googleId",
+                resolveFieldValue(metadata.getGoogleId(), clear != null && clear.isGoogleId(), metadata.getGoogleIdLocked()));
+        appendNonBlankFable(doc, fableDescription, "goodreadsId",
+                normalizeGoodreadsId(resolveFieldValue(metadata.getGoodreadsId(), clear != null && clear.isGoodreadsId(), metadata.getGoodreadsIdLocked())));
+        appendNonBlankFable(doc, fableDescription, "hardcoverId",
+                resolveFieldValue(metadata.getHardcoverId(), clear != null && clear.isHardcoverId(), metadata.getHardcoverIdLocked()));
+        appendNonBlankFable(doc, fableDescription, "hardcoverBookId",
+                resolveFieldValue(metadata.getHardcoverBookId(), clear != null && clear.isHardcoverBookId(), metadata.getHardcoverBookIdLocked()));
+        appendNonBlankFable(doc, fableDescription, "asin",
+                resolveFieldValue(metadata.getAsin(), clear != null && clear.isAsin(), metadata.getAsinLocked()));
+        appendNonBlankFable(doc, fableDescription, "comicvineId",
+                resolveFieldValue(metadata.getComicvineId(), clear != null && clear.isComicvineId(), metadata.getComicvineIdLocked()));
+        appendNonBlankFable(doc, fableDescription, "lubimyczytacId",
+                resolveFieldValue(metadata.getLubimyczytacId(), clear != null && clear.isLubimyczytacId(), metadata.getLubimyczytacIdLocked()));
+        appendNonBlankFable(doc, fableDescription, "ranobedbId",
+                resolveFieldValue(metadata.getRanobedbId(), clear != null && clear.isRanobedbId(), metadata.getRanobedbIdLocked()));
 
         // Ratings (only if > 0)
-        helper.copyRating(false, rating -> appendFableRating(doc, fableDescription, "rating", rating));
-        helper.copyHardcoverRating(clear != null && clear.isHardcoverRating(), rating -> appendFableRating(doc, fableDescription, "hardcoverRating", rating));
-        helper.copyGoodreadsRating(clear != null && clear.isGoodreadsRating(), rating -> appendFableRating(doc, fableDescription, "goodreadsRating", rating));
-        helper.copyAmazonRating(clear != null && clear.isAmazonRating(), rating -> appendFableRating(doc, fableDescription, "amazonRating", rating));
-        helper.copyLubimyczytacRating(clear != null && clear.isLubimyczytacRating(), rating -> appendFableRating(doc, fableDescription, "lubimyczytacRating", rating));
-        helper.copyRanobedbRating(clear != null && clear.isRanobedbRating(), rating -> appendFableRating(doc, fableDescription, "ranobedbRating", rating));
+        Double primaryRating = metadata.getGoodreadsRating() != null ? metadata.getGoodreadsRating()
+                : metadata.getAmazonRating() != null ? metadata.getAmazonRating()
+                : metadata.getHardcoverRating();
+        appendFableRating(doc, fableDescription, "rating", primaryRating);
+        appendFableRating(doc, fableDescription, "hardcoverRating",
+                resolveFieldValue(metadata.getHardcoverRating(), clear != null && clear.isHardcoverRating(), metadata.getHardcoverRatingLocked()));
+        appendFableRating(doc, fableDescription, "goodreadsRating",
+                resolveFieldValue(metadata.getGoodreadsRating(), clear != null && clear.isGoodreadsRating(), metadata.getGoodreadsRatingLocked()));
+        appendFableRating(doc, fableDescription, "amazonRating",
+                resolveFieldValue(metadata.getAmazonRating(), clear != null && clear.isAmazonRating(), metadata.getAmazonRatingLocked()));
+        appendFableRating(doc, fableDescription, "lubimyczytacRating",
+                resolveFieldValue(metadata.getLubimyczytacRating(), clear != null && clear.isLubimyczytacRating(), metadata.getLubimyczytacRatingLocked()));
+        appendFableRating(doc, fableDescription, "ranobedbRating",
+                resolveFieldValue(metadata.getRanobedbRating(), clear != null && clear.isRanobedbRating(), metadata.getRanobedbRatingLocked()));
 
         // Tags (as RDF Bag)
-        helper.copyTags(clear != null && clear.isTags(), tags -> {
-            if (tags != null && !tags.isEmpty()) {
-                appendFableBag(doc, fableDescription, "tags", tags);
-            }
-        });
+        Set<String> tags = shouldClearField(clear != null && clear.isTags(), metadata.getTagsLocked())
+                ? Set.of()
+                : extractNames(metadata.getTags());
+        if (!tags.isEmpty()) {
+            appendFableBag(doc, fableDescription, "tags", tags);
+        }
 
         // Moods (as RDF Bag)
-        helper.copyMoods(clear != null && clear.isMoods(), moods -> {
-            if (moods != null && !moods.isEmpty()) {
-                appendFableBag(doc, fableDescription, "moods", moods);
-            }
-        });
+        Set<String> moods = shouldClearField(clear != null && clear.isMoods(), metadata.getMoodsLocked())
+                ? Set.of()
+                : extractNames(metadata.getMoods());
+        if (!moods.isEmpty()) {
+            appendFableBag(doc, fableDescription, "moods", moods);
+        }
 
         // Page Count
-        helper.copyPageCount(false, pageCount -> {
-            if (pageCount != null && pageCount > 0) {
-                appendFableElement(doc, fableDescription, "pageCount", pageCount.toString());
-            }
-        });
+        Integer pageCount = resolveFieldValue(metadata.getPageCount(), clear != null && clear.isPageCount(), metadata.getPageCountLocked());
+        if (pageCount != null && pageCount > 0) {
+            appendFableElement(doc, fableDescription, "pageCount", pageCount.toString());
+        }
 
         if (fableDescription.hasChildNodes()) {
             rdfRoot.appendChild(fableDescription);
@@ -402,6 +424,12 @@ public class PdfMetadataWriter implements MetadataWriter {
         tf.setOutputProperty(OutputKeys.INDENT, "yes");
         tf.transform(new DOMSource(doc), new StreamResult(baos));
         return baos.toByteArray();
+    }
+
+    private void appendNonBlankFable(Document doc, Element parent, String localName, String value) {
+        if (value != null && !value.isBlank()) {
+            appendFableElement(doc, parent, localName, value);
+        }
     }
 
     private Element createXmpElement(Document doc, String name, String content) {
@@ -461,20 +489,16 @@ public class PdfMetadataWriter implements MetadataWriter {
      * A series name without a number (or vice versa) is broken/incomplete data and should not be written.
      */
     private boolean hasValidSeries(BookMetadataEntity metadata, MetadataClearFlags clear) {
-        // If clearing series, don't write it
-        if (clear != null && (clear.isSeriesName() || clear.isSeriesNumber())) {
+        // If clearing an unlocked series field, don't write it
+        if (clear != null && (shouldClearField(clear.isSeriesName(), metadata.getSeriesNameLocked())
+                || shouldClearField(clear.isSeriesNumber(), metadata.getSeriesNumberLocked()))) {
             return false;
         }
-        
-        // Check if either field is locked - if so, respect the lock
-        if (Boolean.TRUE.equals(metadata.getSeriesNameLocked()) || Boolean.TRUE.equals(metadata.getSeriesNumberLocked())) {
-            return false;
-        }
-        
-        // Both name AND number must be valid
-        return metadata.getSeriesName() != null 
+
+        // Both name AND number must be valid (locked fields still serialize their authoritative DB values)
+        return metadata.getSeriesName() != null
                 && !metadata.getSeriesName().isBlank()
-                && metadata.getSeriesNumber() != null 
+                && metadata.getSeriesNumber() != null
                 && metadata.getSeriesNumber() > 0;
     }
 

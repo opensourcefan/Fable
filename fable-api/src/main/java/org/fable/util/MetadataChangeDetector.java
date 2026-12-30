@@ -182,7 +182,7 @@ public class MetadataChangeDetector {
             new FieldDescriptor<>("pageCount",
                     BookMetadata::getPageCount, BookMetadataEntity::getPageCount,
                     BookMetadata::getPageCountLocked, BookMetadataEntity::getPageCountLocked,
-                    MetadataClearFlags::isPageCount, false),
+                    MetadataClearFlags::isPageCount, true),
             new FieldDescriptor<>("amazonRating",
                     BookMetadata::getAmazonRating, BookMetadataEntity::getAmazonRating,
                     BookMetadata::getAmazonRatingLocked, BookMetadataEntity::getAmazonRatingLocked,
@@ -230,7 +230,7 @@ public class MetadataChangeDetector {
             new FieldDescriptor<>("narrator",
                     BookMetadata::getNarrator, BookMetadataEntity::getNarrator,
                     BookMetadata::getNarratorLocked, BookMetadataEntity::getNarratorLocked,
-                    MetadataClearFlags::isNarrator, false),
+                    MetadataClearFlags::isNarrator, true),
             new FieldDescriptor<>("abridged",
                     BookMetadata::getAbridged, BookMetadataEntity::getAbridged,
                     BookMetadata::getAbridgedLocked, BookMetadataEntity::getAbridgedLocked,
@@ -257,11 +257,11 @@ public class MetadataChangeDetector {
             new CollectionFieldDescriptor("moods",
                     BookMetadata::getMoods, BookMetadataEntity::getMoods,
                     BookMetadata::getMoodsLocked, BookMetadataEntity::getMoodsLocked,
-                    MetadataClearFlags::isMoods, false),
+                    MetadataClearFlags::isMoods, true),
             new CollectionFieldDescriptor("tags",
                     BookMetadata::getTags, BookMetadataEntity::getTags,
                     BookMetadata::getTagsLocked, BookMetadataEntity::getTagsLocked,
-                    MetadataClearFlags::isTags, false)
+                    MetadataClearFlags::isTags, true)
     );
 
     public static boolean isDifferent(BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
@@ -313,7 +313,7 @@ public class MetadataChangeDetector {
                 return true;
             }
         }
-        return false;
+        return hasComicMetadataChanges(newMeta, existingMeta);
     }
 
     private static <T> boolean hasFieldDifference(FieldDescriptor<T> field, BookMetadata newMeta, BookMetadataEntity existingMeta, MetadataClearFlags clear) {
@@ -557,31 +557,30 @@ public class MetadataChangeDetector {
     }
 
     private static boolean hasCreatorChanges(ComicMetadata dto, ComicMetadataEntity entity) {
-        // For creators, we do a simplified comparison based on whether there are any creators in DTO
-        boolean dtoHasCreators = (dto.getPencillers() != null && !dto.getPencillers().isEmpty())
-                || (dto.getInkers() != null && !dto.getInkers().isEmpty())
-                || (dto.getColorists() != null && !dto.getColorists().isEmpty())
-                || (dto.getLetterers() != null && !dto.getLetterers().isEmpty())
-                || (dto.getCoverArtists() != null && !dto.getCoverArtists().isEmpty())
-                || (dto.getEditors() != null && !dto.getEditors().isEmpty());
+        Map<org.fable.model.enums.ComicCreatorRole, Set<String>> existingByRole = new EnumMap<>(org.fable.model.enums.ComicCreatorRole.class);
+        if (entity.getCreatorMappings() != null) {
+            for (ComicCreatorMappingEntity mapping : entity.getCreatorMappings()) {
+                if (mapping.getRole() != null && mapping.getCreator() != null && mapping.getCreator().getName() != null) {
+                    existingByRole
+                            .computeIfAbsent(mapping.getRole(), r -> new HashSet<>())
+                            .add(mapping.getCreator().getName().strip());
+                }
+            }
+        }
 
-        boolean entityHasCreators = entity.getCreatorMappings() != null && !entity.getCreatorMappings().isEmpty();
-
-        // If both have no creators, no change
-        if (!dtoHasCreators && !entityHasCreators) return false;
-
-        // If one has creators and other doesn't, there's a change
-        if (dtoHasCreators != entityHasCreators) return true;
-
-        // Both have creators - compare counts as a basic check
-        int dtoCount = countNonNull(dto.getPencillers()) + countNonNull(dto.getInkers())
-                + countNonNull(dto.getColorists()) + countNonNull(dto.getLetterers())
-                + countNonNull(dto.getCoverArtists()) + countNonNull(dto.getEditors());
-
-        return dtoCount != entity.getCreatorMappings().size();
+        return !normalizedStringSetsEqual(dto.getPencillers(), existingByRole.get(org.fable.model.enums.ComicCreatorRole.PENCILLER))
+                || !normalizedStringSetsEqual(dto.getInkers(), existingByRole.get(org.fable.model.enums.ComicCreatorRole.INKER))
+                || !normalizedStringSetsEqual(dto.getColorists(), existingByRole.get(org.fable.model.enums.ComicCreatorRole.COLORIST))
+                || !normalizedStringSetsEqual(dto.getLetterers(), existingByRole.get(org.fable.model.enums.ComicCreatorRole.LETTERER))
+                || !normalizedStringSetsEqual(dto.getCoverArtists(), existingByRole.get(org.fable.model.enums.ComicCreatorRole.COVER_ARTIST))
+                || !normalizedStringSetsEqual(dto.getEditors(), existingByRole.get(org.fable.model.enums.ComicCreatorRole.EDITOR));
     }
 
-    private static int countNonNull(Set<String> set) {
-        return set == null ? 0 : set.size();
+    private static boolean normalizedStringSetsEqual(Set<String> set1, Set<String> set2) {
+        Set<String> norm1 = set1 == null ? Collections.emptySet()
+                : set1.stream().filter(Objects::nonNull).map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+        Set<String> norm2 = set2 == null ? Collections.emptySet()
+                : set2.stream().filter(Objects::nonNull).map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+        return norm1.equals(norm2);
     }
 }

@@ -54,7 +54,7 @@ public class AudiobookMetadataWriter implements MetadataWriter {
             return;
         }
 
-        File backupFile = new File(audioFile.getParentFile(), audioFile.getName() + ".bak");
+        File backupFile = new File(audioFile.getParentFile(), "." + audioFile.getName() + ".bak");
         try {
             Files.copy(audioFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ex) {
@@ -62,6 +62,8 @@ public class AudiobookMetadataWriter implements MetadataWriter {
             return;
         }
 
+        boolean writeSucceeded = false;
+        boolean restored = false;
         try {
             AudioFile f = AudioFileIO.read(audioFile);
             Tag tag = f.getTagOrCreateAndSetDefault();
@@ -144,19 +146,21 @@ public class AudiobookMetadataWriter implements MetadataWriter {
             } else {
                 log.debug("No changes detected. Skipping audiobook write for: {}", audioFile.getName());
             }
+            writeSucceeded = true;
 
         } catch (Exception e) {
             log.warn("Failed to write metadata to audiobook file {}: {}", audioFile.getName(), e.getMessage(), e);
             if (backupFile.exists()) {
                 try {
                     Files.copy(backupFile.toPath(), audioFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    restored = true;
                     log.info("Restored audiobook from backup: {}", audioFile.getName());
                 } catch (IOException io) {
                     log.error("Failed to restore audiobook from backup for {}: {}", audioFile.getName(), io.getMessage(), io);
                 }
             }
         } finally {
-            if (backupFile.exists()) {
+            if ((writeSucceeded || restored) && backupFile.exists()) {
                 try {
                     Files.delete(backupFile.toPath());
                 } catch (IOException ex) {
@@ -273,6 +277,16 @@ public class AudiobookMetadataWriter implements MetadataWriter {
     }
 
     private void replaceCoverImageInternal(File audioFile, byte[] coverData, String source) {
+        File backupFile = new File(audioFile.getParentFile(), "." + audioFile.getName() + ".bak");
+        try {
+            Files.copy(audioFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ex) {
+            log.warn("Failed to create backup of audiobook {} before cover update: {}", audioFile.getName(), ex.getMessage());
+            return;
+        }
+
+        boolean writeSucceeded = false;
+        boolean restored = false;
         try {
             AudioFile f = AudioFileIO.read(audioFile);
             Tag tag = f.getTagOrCreateAndSetDefault();
@@ -283,10 +297,28 @@ public class AudiobookMetadataWriter implements MetadataWriter {
             artwork.setMimeType(detectMimeType(coverData));
             tag.setField(artwork);
             f.commit();
+            writeSucceeded = true;
 
             log.info("Cover image updated in audiobook from {}: {}", source, audioFile.getName());
         } catch (Exception e) {
             log.warn("Failed to update audiobook cover image from {}: {}", source, e.getMessage(), e);
+            if (backupFile.exists()) {
+                try {
+                    Files.copy(backupFile.toPath(), audioFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    restored = true;
+                    log.info("Restored audiobook from backup after cover update failure: {}", audioFile.getName());
+                } catch (IOException io) {
+                    log.error("Failed to restore audiobook from backup for {}: {}", audioFile.getName(), io.getMessage(), io);
+                }
+            }
+        } finally {
+            if ((writeSucceeded || restored) && backupFile.exists()) {
+                try {
+                    Files.delete(backupFile.toPath());
+                } catch (IOException ex) {
+                    log.warn("Failed to delete backup for {}: {}", audioFile.getName(), ex.getMessage());
+                }
+            }
         }
     }
 

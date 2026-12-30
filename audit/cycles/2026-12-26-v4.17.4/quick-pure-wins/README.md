@@ -39,7 +39,7 @@
 - [ ] **`C03-02`** — Missing Library Visibility Check in `FileUploadService.uploadFile()` Allows Cross-Library / Cross-User Uploads *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [x] **`C03-03`** — Subprocess Pipe Deadlock, Unreachable Timeouts, Missing `-p-`, and Zombie Process Leaks in `UnrarHelper` *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [x] **`C04-01`** — `SidecarService.backupLibrarySidecars` Hard-Deletes Every Book in a Library During a Temporary NAS/Mount Outage *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
-- [ ] **`C04-02`** — Non-Atomic File Replacement & Missing Backups in EPUB, PDF, CBX-RAR, and Audiobook Writers Risk Permanent Book Corruption/Loss *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
+- [x] **`C04-02`** — Non-Atomic File Replacement & Missing Backups in EPUB, PDF, CBX-RAR, and Audiobook Writers Risk Permanent Book Corruption/Loss *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-03`** — Path Traversal (Arbitrary File Overwrite) in `EpubMetadataWriter` via Crafted OPF `full-path` and Cover `href` *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C05-01`** — Mutable `token` Instance Field on Singleton `KoboController` Leaks Cross-User Kobo Auth Tokens *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [ ] **`C05-05`** — Cross-User Data Corruption in `EmailRecipientV2Service` (`findAll()` & `count()` Unscoped by User) *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
@@ -63,9 +63,9 @@
 - [x] **`C03-08`** — `LibraryProcessingService.rescanLibrary()` Uses Wrong Walker for `BOOK_PER_FOLDER` / `BOOK_PER_FILE` Libraries, Destroying Folder Audiobooks *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [ ] **`C03-10`** — Cross-Book IDOR on Additional File Download/Delete & Unbounded Heap ZIP OOM in `AdditionalFileService` *([03-ingestion-watchers-and-staging.md](03-ingestion-watchers-and-staging.md))*
 - [ ] **`C04-05`** — SSRF Bypasses, Local-File Read Fallback, Duplicate Downloads, and Unbounded Heap Buffering in Cover URL Downloaders *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
-- [ ] **`C04-06`** — `PdfMetadataWriter` Silently Wipes All Locked Metadata Fields from PDF XMP and Info Dictionary on Any Metadata Write *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
+- [x] **`C04-06`** — `PdfMetadataWriter` Silently Wipes All Locked Metadata Fields from PDF XMP and Info Dictionary on Any Metadata Write *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-07`** — `MetadataManagementService` Bypasses All Metadata Field Locks, Crashes on Physical/Folder Books, and Holds DB TX Across Disk I/O *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
-- [ ] **`C04-08`** — `CbxMetadataWriter` Leaks Extracted RAR Temp Directories Forever (Pass-by-Value Bug) and Leaks `.bak` Files in Library Folder on Write Failure *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
+- [x] **`C04-08`** — `CbxMetadataWriter` Leaks Extracted RAR Temp Directories Forever (Pass-by-Value Bug) and Leaks `.bak` Files in Library Folder on Write Failure *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [x] **`C05-07`** — Inverted `isPDF` Condition in `KomgaService.getBookPageImage` Breaks 100% of Komga Page Reading *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [x] **`C05-08`** — `GET /komga/api/v1/collections` Always Fails with HTTP 500 (`IllegalStateException`) *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [x] **`C05-10`** — Progress Scale Mismatch (`0..1` vs `0..100`) Corrupts `ReadingSessionService` Distributions, Listening Completion & Finish Funnel *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
@@ -123,7 +123,7 @@
 - [ ] **`C04-11`** — `GoodReadsParser` Swallows `InterruptedException` (Breaking Task Cancellation), Fetches `/book/show/null`, Sends Amazon Headers, and Misses HTTP 5xx Classification *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-12`** — Cover Pipeline Memory, Concurrency & Notification Gaps (Unbounded Bulk Virtual Threads, 300-DPI PDF OOM, Unbounded CBX Cover Decode, 1.92M-Call Texture Loop, Missing WS Notify) *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-13`** — Non-Atomic Scraper Rate Limiters, 1-Hour Blocking on Interactive ComicVine 429s, Unbounded `volumeCache`, and `TaskCancellationManager` Leaks in `IsbnDiscoveryTask` *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
-- [ ] **`C04-14`** — `MetadataChangeDetector` Silently Drops Comic Creator Replacements of Equal Count and Skips File Write-Back for Comic Metadata, Tags, Moods, PageCount, and Narrator *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
+- [x] **`C04-14`** — `MetadataChangeDetector` Silently Drops Comic Creator Replacements of Equal Count and Skips File Write-Back for Comic Metadata, Tags, Moods, PageCount, and Narrator *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-15`** — `MetadataRefreshService` Drops Audible-Specific Fields, Ignores Audible Provider Enabled Toggle, and Lets Blank P1 Strings Block P2–P4 Fallback *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [x] **`C05-15`** — `CbxReaderService.sortNaturally()` Crashes on 10+ Digit Filenames & Retries 20x on Client Disconnect *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
 - [ ] **`C05-16`** — Missing HTTP Caching Headers on External Reader Images, Invalid `Expires` Header Format & Redundant DB/Disk Lookups *([05-external-protocols-and-streaming.md](05-external-protocols-and-streaming.md))*
@@ -161,7 +161,7 @@
 ### `P3` (7 items)
 
 - [x] **`C02-15`** — Query correctness & JPA hygiene defects (soft-deleted book counts, `LIKE` on `LocalDate`, Lombok `@Data` on entity, duplicate stream build, legacy HikariCP test query) *([02-database-jpa-and-performance.md](02-database-jpa-and-performance.md))*
-- [ ] **`C04-17`** — `TempFetchedMetadataCleanupTask` Deletes Live `IN_PROGRESS` Jobs On-Demand; `BookMetadataService.toggleFieldLocks` Allows Arbitrary Single-`Boolean` Reflection Setter Invocation *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
+- [x] **`C04-17`** — `TempFetchedMetadataCleanupTask` Deletes Live `IN_PROGRESS` Jobs On-Demand; `BookMetadataService.toggleFieldLocks` Allows Arbitrary Single-`Boolean` Reflection Setter Invocation *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C04-18`** — Minor Cleanup: Dead Stub Classes, `RanobeDbParser` `ERROR`-Level Info Logging, and `AudiobookMetadataWriter` Ignoring `narratorLocked` *([04-metadata-covers-and-writers.md](04-metadata-covers-and-writers.md))*
 - [ ] **`C06-15`** — Redundant `/health` Calls & Uncached Fallback Probing in `AiServiceHealthService` + Dead Code & Doc Drift *([06-ai-stack-and-sidecars.md](06-ai-stack-and-sidecars.md))*
 - [ ] **`C07-14`** — Offline Probe Hits Non-Existent `/api/public/settings`, Uncached Canvas Cover Generation, Dead `SecurePipe`, and Pre-Auth ReadingSession Flush *([07-frontend-core-and-state.md](07-frontend-core-and-state.md))*
