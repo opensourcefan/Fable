@@ -978,7 +978,6 @@
       class="staging-triage-tab staging-triage-tab--completed"
       [class.staging-triage-tab--active]="stagingTriageMode === 'completed'"
       [attr.aria-pressed]="stagingTriageMode === 'completed'"
-      [disabled]="stagingCompletedCount === 0"
       (click)="setStagingTriageMode('completed')">
       <span class="staging-triage-label">{{ t('labels.completedTab') }}</span>
       <span class="staging-triage-badge">{{ stagingCompletedCount }}</span>

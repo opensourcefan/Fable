@@ -745,7 +745,7 @@
   position: absolute;
   top: -0.4rem;
   right: -0.4rem;
-  background-color: red;
+  background-color: var(--p-green-600, #16a34a);
   color: white;
   border-radius: 50%;
   width: 1.2rem;
@@ -757,6 +757,10 @@
   justify-content: center;
   pointer-events: none;
   user-select: none;
+
+  &.notification-badge--error {
+    background-color: var(--p-red-600, #dc2626);
+  }
 }
 
 // Desktop/tablet: when a count is active, the button becomes the count (no overhanging badge).
@@ -769,17 +773,25 @@
   height: 1.5rem;
   padding: 0 0.3rem;
   border-radius: 999px;
-  background-color: red;
+  background-color: var(--p-green-600, #16a34a);
   color: #fff !important;
   font-size: 0.8rem;
   font-weight: 700;
   line-height: 1;
   pointer-events: none;
   user-select: none;
+
+  &.notification-count-face--error {
+    background-color: var(--p-red-600, #dc2626);
+  }
 }
 
 .topbar-desktop-items .topbar-item--notification-count {
-  border-color: color-mix(in srgb, red 55%, var(--border-color));
+  border-color: color-mix(in srgb, var(--p-green-600, #16a34a) 55%, var(--border-color));
+}
+
+.topbar-desktop-items .topbar-item--notification-error {
+  border-color: color-mix(in srgb, var(--p-red-600, #dc2626) 55%, var(--border-color));
 }
 
 .logo-version {

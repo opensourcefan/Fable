@@ -1135,11 +1135,6 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
             this.bookSelectionService?.deselectAll();
             this.syncStagingTriageModeQuery('staging');
           }
-          if (this.stagingTriageMode === 'completed' && this.stagingCompletedCount === 0) {
-            this.stagingTriageMode = 'staging';
-            this.bookSelectionService?.deselectAll();
-            this.syncStagingTriageModeQuery('staging');
-          }
 
           this.pruneSelectionsOutsideActiveStagingTab?.();
 
@@ -1210,9 +1205,6 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     if (mode === 'review' && this.pendingReviewCount === 0) {
-      return;
-    }
-    if (mode === 'completed' && this.stagingCompletedCount === 0) {
       return;
     }
     if (mode === 'review' && this.stagingTriageMode === 'review' && this.pendingReviewPrimaryTaskId) {
