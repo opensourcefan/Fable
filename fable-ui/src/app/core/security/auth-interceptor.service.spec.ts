@@ -53,14 +53,20 @@ describe('AuthInterceptorService refresh error handling', () => {
     return {authServiceMock, emittedError};
   }
 
-  it('preserves session without calling forceLogout on transient status 0 / 503 refresh failure', () => {
+  it('preserves session without calling forceLogout on transient status 0 / 500 / 503 / 429 refresh failure', () => {
     const {authServiceMock, emittedError} = runWithRefreshError(new HttpErrorResponse({status: 0}));
     expect(authServiceMock.forceLogout).not.toHaveBeenCalled();
     expect(authServiceMock.isRefreshing).toBe(false);
     expect(emittedError).toBeInstanceOf(HttpErrorResponse);
 
+    const serverRestart = runWithRefreshError(new HttpErrorResponse({status: 500}));
+    expect(serverRestart.authServiceMock.forceLogout).not.toHaveBeenCalled();
+
     const second = runWithRefreshError(new HttpErrorResponse({status: 503}));
     expect(second.authServiceMock.forceLogout).not.toHaveBeenCalled();
+
+    const rateLimited = runWithRefreshError(new HttpErrorResponse({status: 429}));
+    expect(rateLimited.authServiceMock.forceLogout).not.toHaveBeenCalled();
   });
 
   it('calls forceLogout on 401 refresh rejection', () => {

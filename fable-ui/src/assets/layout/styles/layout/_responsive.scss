@@ -132,9 +132,24 @@ body.layout-phone {
   @include max-768-styles;
 }
 
-/* Bottom header: swap content padding from top to bottom */
+/* Bottom header: lock root shell to 100dvh so Firefox Android does not leave
+   a ~56px 100lvh root overflow behind inner scrollers, and swap padding to bottom. */
+html:has(body.header-bottom .layout-wrapper) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body.header-bottom:has(.layout-wrapper) {
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
 body.header-bottom {
   .layout-wrapper .layout-main-container {
+    top: 0;
+    left: 0;
+    height: 100dvh;
     padding: env(safe-area-inset-top, 0px) 0 calc(3.85rem + env(safe-area-inset-bottom, 0px));
   }
 

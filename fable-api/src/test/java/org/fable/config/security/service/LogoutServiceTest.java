@@ -87,18 +87,55 @@ class LogoutServiceTest {
     }
 
     @Test
-    void logout_withRefreshToken_resolvesUser() {
+    void logout_withRefreshToken_resolvesUserAndRevokesOnlyThatToken() {
         var user = buildUser(2L, "tokenuser", ProvisioningMethod.LOCAL);
         var tokenEntity = new RefreshTokenEntity();
         tokenEntity.setUser(user);
 
         when(refreshTokenRepository.findByToken("valid-token")).thenReturn(Optional.of(tokenEntity));
-        when(refreshTokenRepository.findAllByUserAndRevokedFalse(user)).thenReturn(List.of());
 
         LogoutResponse response = logoutService.logout(null, "valid-token", null);
 
         assertThat(response.logoutUrl()).isNull();
+        assertThat(tokenEntity.isRevoked()).isTrue();
+        assertThat(tokenEntity.getRevocationDate()).isNotNull();
         verify(refreshTokenRepository).findByToken("valid-token");
+        verify(refreshTokenRepository).save(tokenEntity);
+        verify(refreshTokenRepository, never()).findAllByUserAndRevokedFalse(any());
+    }
+
+    @Test
+    void logout_withAuthenticatedUserAndRefreshToken_revokesOnlyCurrentDeviceToken() {
+        var user = buildUser(1L, "testuser", ProvisioningMethod.LOCAL);
+        stubAuthenticated("testuser", user);
+
+        var currentDeviceToken = new RefreshTokenEntity();
+        currentDeviceToken.setUser(user);
+        when(refreshTokenRepository.findByToken("device-a-token")).thenReturn(Optional.of(currentDeviceToken));
+
+        logoutService.logout(mockAuth(), "device-a-token", null);
+
+        assertThat(currentDeviceToken.isRevoked()).isTrue();
+        assertThat(currentDeviceToken.getRevocationDate()).isNotNull();
+        verify(refreshTokenRepository).save(currentDeviceToken);
+        verify(refreshTokenRepository, never()).findAllByUserAndRevokedFalse(any());
+    }
+
+    @Test
+    void logout_withRefreshTokenBelongingToAnotherUser_doesNotRevokeOtherUsersToken() {
+        var user = buildUser(1L, "testuser", ProvisioningMethod.LOCAL);
+        var otherUser = buildUser(2L, "otheruser", ProvisioningMethod.LOCAL);
+        stubAuthenticated("testuser", user);
+
+        var otherUsersToken = new RefreshTokenEntity();
+        otherUsersToken.setUser(otherUser);
+        when(refreshTokenRepository.findByToken("other-token")).thenReturn(Optional.of(otherUsersToken));
+
+        logoutService.logout(mockAuth(), "other-token", null);
+
+        assertThat(otherUsersToken.isRevoked()).isFalse();
+        verify(refreshTokenRepository, never()).save(any());
+        verify(refreshTokenRepository, never()).findAllByUserAndRevokedFalse(any());
     }
 
     @Test

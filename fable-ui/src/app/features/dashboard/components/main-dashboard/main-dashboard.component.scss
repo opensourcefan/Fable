@@ -24,6 +24,10 @@
   }
 }
 
+:host-context(body.header-bottom) .dashboard-container {
+  height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
 .dashboard {
   display: flex;
   flex-direction: column;

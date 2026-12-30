@@ -29,10 +29,12 @@
   }
 }
 
-/* Bottom header position (phone mode only, opt-in via user preference) */
+/* Bottom header position (phone mode only, opt-in via user preference).
+   Anchor from top + 100dvh instead of bottom: 0 so Firefox Android's dynamic
+   bottom address bar never hides the bar inside the 100lvh layout viewport. */
 body.header-bottom .layout-topbar {
-  top: auto;
-  bottom: 0;
+  top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px));
+  bottom: auto;
   height: calc(3.85rem + env(safe-area-inset-bottom, 0px));
   border-bottom: none;
   border-top: 1px solid var(--p-content-border-color);
@@ -60,7 +62,7 @@ body.header-bottom .layout-topbar::before {
 
   body.header-bottom & {
     top: env(safe-area-inset-top, 0px) !important;
-    bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: auto !important;
   }
 }
 
@@ -133,8 +135,9 @@ body.layout-phone .layout-topbar {
     margin: 0 !important;
 
     body.header-bottom & {
-      top: auto !important;
-      bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px)) !important;
+      top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px)) !important;
+      bottom: auto !important;
+      transform: translateY(-100%) !important;
       max-height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem) !important;
     }
 
@@ -164,8 +167,9 @@ body.layout-phone .layout-topbar {
   }
 
   body.layout-phone.header-bottom & {
-    top: auto !important;
-    bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px)) !important;
+    top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px)) !important;
+    bottom: auto !important;
+    transform: translateY(-100%) !important;
   }
 }
 
@@ -275,14 +279,16 @@ body.layout-phone .layout-topbar {
 
   body.header-bottom & {
     @media (max-width: 767px) {
-      top: auto !important;
-      bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px) + 0.5rem) !important;
+      top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px) - 0.5rem) !important;
+      bottom: auto !important;
+      transform: translate(-50%, -100%) !important;
     }
   }
 
   body.layout-phone.header-bottom & {
-    top: auto !important;
-    bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px) + 0.5rem) !important;
+    top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px) - 0.5rem) !important;
+    bottom: auto !important;
+    transform: translate(-50%, -100%) !important;
   }
 
   .p-popover-content {

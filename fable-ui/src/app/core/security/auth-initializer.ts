@@ -2,7 +2,8 @@ import {inject} from '@angular/core';
 import {AuthService, websocketInitializer} from '../../shared/service/auth.service';
 import {AppSettingsService} from '../../shared/service/app-settings.service';
 import {AuthInitializationService} from './auth-initialization-service';
-import {isTransientNetworkError} from '../util/network-error.util';
+import {finalize} from 'rxjs/operators';
+import {isPreservableRefreshError} from '../util/network-error.util';
 
 const SETTINGS_TIMEOUT_MS = 10000;
 
@@ -43,15 +44,24 @@ export function initializeAuthFactory() {
               authInitService.markAsInitialized();
               resolve();
             } else if (authService.getInternalRefreshToken()) {
-              authService.internalRefreshToken().subscribe({
-                next: () => {
+              authService.isRefreshing = true;
+              authService.refreshTokenSubject?.next(null);
+              authService.internalRefreshToken().pipe(
+                finalize(() => {
+                  authService.isRefreshing = false;
+                })
+              ).subscribe({
+                next: (response) => {
+                  if (response?.accessToken) {
+                    authService.refreshTokenSubject?.next(response.accessToken);
+                  }
                   websocketInitializer(authService)();
                   authInitService.markAsInitialized();
                   resolve();
                 },
                 error: (err) => {
                   console.warn('[Auth] Token refresh failed on startup:', err);
-                  if (!isTransientNetworkError(err)) {
+                  if (!isPreservableRefreshError(err)) {
                     authService.clearSessionOnLoginPage();
                   }
                   authInitService.markAsInitialized();
