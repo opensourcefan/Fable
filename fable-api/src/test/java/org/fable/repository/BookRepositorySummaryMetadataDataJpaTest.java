@@ -18,11 +18,14 @@ import org.fable.model.entity.LibraryPathEntity;
 import org.fable.model.entity.MagicShelfEntity;
 import org.fable.model.entity.StoryArcBookMappingEntity;
 import org.fable.model.entity.StoryArcEntity;
+import org.fable.model.entity.TaskHistoryEntity;
 import org.fable.model.entity.UserBookProgressEntity;
 import org.fable.model.enums.BookFileType;
 import org.fable.model.enums.FetchedMetadataProposalStatus;
 import org.fable.model.enums.ProvisioningMethod;
 import org.fable.model.enums.ReadStatus;
+import org.fable.model.enums.TaskType;
+import org.fable.task.TaskStatus;
 import org.fable.service.BookRuleEvaluatorService;
 import org.fable.service.opds.MagicShelfBookService;
 import org.hibernate.Hibernate;
@@ -43,6 +46,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -131,6 +135,9 @@ class BookRepositorySummaryMetadataDataJpaTest {
 
     @Autowired
     private MagicShelfBookService magicShelfBookService;
+
+    @Autowired
+    private TaskHistoryRepository taskHistoryRepository;
 
     @Test
     void findAllWithSummaryMetadataByIds_keepsDescriptionAndComicMetadataLazy() {
@@ -424,6 +431,67 @@ class BookRepositorySummaryMetadataDataJpaTest {
 
         Page<Long> idPage = magicShelfBookService.getBookIdsPageByMagicShelfId(null, publicShelf.getId(), 0, 20);
         assertThat(idPage.getContent()).contains(bookId);
+    }
+
+    @Test
+    void deleteOldCompletedTasks_prunesOnlyOldRowsBeyondKeepLimitAndPreservesActiveTasks() {
+        LocalDateTime now = LocalDateTime.of(2026, 6, 1, 12, 0);
+        LocalDateTime cutoff = now.minusDays(90);
+
+        TaskHistoryEntity recentCompleted = TaskHistoryEntity.builder()
+                .id("recent-completed")
+                .type(TaskType.SYNC_LIBRARY_FILES)
+                .status(TaskStatus.COMPLETED)
+                .userId(1L)
+                .createdAt(now.minusDays(10))
+                .build();
+        TaskHistoryEntity oldKeptWithinLimit = TaskHistoryEntity.builder()
+                .id("old-kept-within-limit")
+                .type(TaskType.SYNC_LIBRARY_FILES)
+                .status(TaskStatus.COMPLETED)
+                .userId(1L)
+                .createdAt(now.minusDays(100))
+                .build();
+        TaskHistoryEntity oldPrunedCompleted = TaskHistoryEntity.builder()
+                .id("old-pruned-completed")
+                .type(TaskType.SYNC_LIBRARY_FILES)
+                .status(TaskStatus.COMPLETED)
+                .userId(1L)
+                .createdAt(now.minusDays(120))
+                .build();
+        TaskHistoryEntity oldActiveInProgress = TaskHistoryEntity.builder()
+                .id("old-active-in-progress")
+                .type(TaskType.SYNC_LIBRARY_FILES)
+                .status(TaskStatus.IN_PROGRESS)
+                .userId(1L)
+                .createdAt(now.minusDays(150))
+                .build();
+        TaskHistoryEntity oldOtherTypeKept = TaskHistoryEntity.builder()
+                .id("old-other-type-kept")
+                .type(TaskType.CLEANUP_DELETED_BOOKS)
+                .status(TaskStatus.FAILED)
+                .userId(1L)
+                .createdAt(now.minusDays(140))
+                .build();
+
+        taskHistoryRepository.saveAll(List.of(
+                recentCompleted,
+                oldKeptWithinLimit,
+                oldPrunedCompleted,
+                oldActiveInProgress,
+                oldOtherTypeKept
+        ));
+        entityManager.flush();
+
+        int deleted = taskHistoryRepository.deleteOldCompletedTasks(cutoff, 2);
+        entityManager.clear();
+
+        assertThat(deleted).isEqualTo(1);
+        assertThat(taskHistoryRepository.findById("old-pruned-completed")).isEmpty();
+        assertThat(taskHistoryRepository.findById("recent-completed")).isPresent();
+        assertThat(taskHistoryRepository.findById("old-kept-within-limit")).isPresent();
+        assertThat(taskHistoryRepository.findById("old-active-in-progress")).isPresent();
+        assertThat(taskHistoryRepository.findById("old-other-type-kept")).isPresent();
     }
 
     private long persistBookWithDescriptionAndComicMetadata() {

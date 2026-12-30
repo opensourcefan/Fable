@@ -14,10 +14,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.util.UriUtils;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 
 @RestController
@@ -51,15 +51,21 @@ public class EpubReaderController {
 
         String fullPath = (String) request.getAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE);
         String prefix = "/api/v1/epub/" + bookId + "/file/";
-        String filePath = fullPath.substring(prefix.length());
-        filePath = URLDecoder.decode(filePath, StandardCharsets.UTF_8);
+        String filePath = UriUtils.decode(fullPath.substring(prefix.length()), StandardCharsets.UTF_8);
 
-        String contentType = epubReaderService.getContentType(bookId, bookType, filePath);
+        EpubReaderService.ResolvedEpubFile resolved;
+        try {
+            resolved = epubReaderService.resolveFile(bookId, bookType, filePath);
+        } catch (FileNotFoundException e) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        String contentType = resolved.contentType();
         response.setContentType(contentType);
 
-        long fileSize = epubReaderService.getFileSize(bookId, bookType, filePath);
-        if (fileSize > 0) {
-            response.setContentLengthLong(fileSize);
+        if (resolved.fileSize() > 0) {
+            response.setContentLengthLong(resolved.fileSize());
         }
 
         if (contentType.startsWith("font/") ||
@@ -74,7 +80,7 @@ public class EpubReaderController {
         response.setHeader("Cache-Control", "public, max-age=3600");
 
         try {
-            epubReaderService.streamFile(bookId, bookType, filePath, response.getOutputStream());
+            epubReaderService.streamResolvedFile(resolved, response.getOutputStream());
         } catch (FileNotFoundException e) {
             response.reset();
             response.sendError(HttpServletResponse.SC_NOT_FOUND);

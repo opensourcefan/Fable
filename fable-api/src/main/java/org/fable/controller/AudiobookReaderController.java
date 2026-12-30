@@ -87,17 +87,16 @@ public class AudiobookReaderController {
             @Parameter(description = "ID of the book") @PathVariable Long bookId,
             @Parameter(description = "Optional book type for alternative format") @RequestParam(required = false) String bookType) {
 
-        byte[] coverData = audiobookReaderService.getEmbeddedCoverArt(bookId, bookType);
-        if (coverData == null) {
+        var cover = audiobookReaderService.getEmbeddedCover(bookId, bookType);
+        if (cover == null || cover.data() == null) {
             return ResponseEntity.notFound().build();
         }
 
-        String mimeType = audiobookReaderService.getCoverArtMimeType(bookId, bookType);
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType(mimeType));
-        headers.setContentLength(coverData.length);
+        headers.setContentType(MediaType.parseMediaType(cover.mimeType()));
+        headers.setContentLength(cover.data().length);
         headers.setCacheControl("public, max-age=86400");
 
-        return new ResponseEntity<>(coverData, headers, HttpStatus.OK);
+        return new ResponseEntity<>(cover.data(), headers, HttpStatus.OK);
     }
 }

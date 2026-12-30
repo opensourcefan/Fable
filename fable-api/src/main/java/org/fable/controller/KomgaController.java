@@ -117,6 +117,7 @@ public class KomgaController {
         Resource coverImage = bookService.getBookThumbnail(firstBookId);
         return ResponseEntity.ok()
                 .header("Content-Type", "image/jpeg")
+                .header("Cache-Control", "private, max-age=86400")
                 .body(coverImage);
     }
 
@@ -161,6 +162,7 @@ public class KomgaController {
             String contentType = convertToPng ? "image/png" : "image/jpeg";
             return ResponseEntity.ok()
                     .header("Content-Type", contentType)
+                    .header("Cache-Control", "private, max-age=86400")
                     .body(pageImage);
         } catch (Exception e) {
             log.error("Failed to get page {} from book {}", pageNumber, bookId, e);
@@ -184,6 +186,7 @@ public class KomgaController {
         Resource coverImage = bookService.getBookThumbnail(bookId);
         return ResponseEntity.ok()
                 .header("Content-Type", "image/jpeg")
+                .header("Cache-Control", "private, max-age=86400")
                 .body(coverImage);
     }
 

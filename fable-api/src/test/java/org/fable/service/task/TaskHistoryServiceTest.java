@@ -412,4 +412,18 @@ class TaskHistoryServiceTest {
         assertTrue(desc.contains("2000 books, IDs:"));
         assertTrue(desc.endsWith("...)"));
     }
+
+    @Test
+    void testPruneOldTaskHistory_delegatesWithRetentionCutoffAndKeepLimit() {
+        when(taskHistoryRepository.deleteOldCompletedTasks(any(LocalDateTime.class), eq(100))).thenReturn(14);
+
+        int deleted = taskHistoryService.pruneOldTaskHistory();
+
+        assertEquals(14, deleted);
+        ArgumentCaptor<LocalDateTime> cutoffCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(taskHistoryRepository).deleteOldCompletedTasks(cutoffCaptor.capture(), eq(100));
+        LocalDateTime cutoff = cutoffCaptor.getValue();
+        assertTrue(cutoff.isBefore(LocalDateTime.now().minusDays(89)));
+        assertTrue(cutoff.isAfter(LocalDateTime.now().minusDays(91)));
+    }
 }

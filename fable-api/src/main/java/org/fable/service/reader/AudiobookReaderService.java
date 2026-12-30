@@ -76,6 +76,15 @@ public class AudiobookReaderService {
     }
 
     /**
+     * Get embedded cover art and MIME type from an audiobook file in a single read.
+     */
+    public AudioMetadataService.EmbeddedCover getEmbeddedCover(Long bookId, String bookType) {
+        BookFileEntity bookFile = getAudiobookFile(bookId, bookType);
+        Path audioPath = bookFile.isFolderBased() ? bookFile.getFirstAudioFile() : bookFile.getFullFilePath();
+        return audioMetadataService.getEmbeddedCover(audioPath);
+    }
+
+    /**
      * Get embedded cover art from an audiobook file.
      */
     public byte[] getEmbeddedCoverArt(Long bookId, String bookType) {

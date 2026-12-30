@@ -291,14 +291,28 @@ public class AudioMetadataService {
         return fallback;
     }
 
-    public byte[] getEmbeddedCoverArt(Path audioPath) {
+    public record EmbeddedCover(byte[] data, String mimeType) {}
+
+    public EmbeddedCover getEmbeddedCover(Path audioPath) {
         try {
             AudioFile audioFile = AudioFileIO.read(audioPath.toFile());
             Tag tag = audioFile.getTag();
             if (tag != null) {
                 Artwork artwork = tag.getFirstArtwork();
                 if (artwork != null) {
-                    return artwork.getBinaryData();
+                    byte[] data = artwork.getBinaryData();
+                    if (data == null || data.length == 0) {
+                        return null;
+                    }
+                    String mimeType = artwork.getMimeType();
+                    if (mimeType == null || mimeType.isEmpty()) {
+                        if (data.length > 2 && data[0] == (byte) 0x89 && data[1] == (byte) 0x50) {
+                            mimeType = "image/png";
+                        } else {
+                            mimeType = "image/jpeg";
+                        }
+                    }
+                    return new EmbeddedCover(data, mimeType);
                 }
             }
         } catch (Exception e) {
@@ -307,32 +321,14 @@ public class AudioMetadataService {
         return null;
     }
 
+    public byte[] getEmbeddedCoverArt(Path audioPath) {
+        EmbeddedCover cover = getEmbeddedCover(audioPath);
+        return cover != null ? cover.data() : null;
+    }
+
     public String getCoverArtMimeType(Path audioPath) {
-        try {
-            AudioFile audioFile = AudioFileIO.read(audioPath.toFile());
-            Tag tag = audioFile.getTag();
-            if (tag != null) {
-                Artwork artwork = tag.getFirstArtwork();
-                if (artwork != null) {
-                    String mimeType = artwork.getMimeType();
-                    if (mimeType != null && !mimeType.isEmpty()) {
-                        return mimeType;
-                    }
-                    byte[] data = artwork.getBinaryData();
-                    if (data != null && data.length > 2) {
-                        if (data[0] == (byte) 0xFF && data[1] == (byte) 0xD8) {
-                            return "image/jpeg";
-                        } else if (data[0] == (byte) 0x89 && data[1] == (byte) 0x50) {
-                            return "image/png";
-                        }
-                    }
-                    return "image/jpeg";
-                }
-            }
-        } catch (Exception e) {
-            log.debug("Could not determine cover art MIME type: {}", e.getMessage());
-        }
-        return "image/jpeg";
+        EmbeddedCover cover = getEmbeddedCover(audioPath);
+        return cover != null ? cover.mimeType() : "image/jpeg";
     }
 
     private String getTagValue(Tag tag, FieldKey... keys) {
