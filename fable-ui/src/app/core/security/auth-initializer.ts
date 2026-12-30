@@ -2,6 +2,7 @@ import {inject} from '@angular/core';
 import {AuthService, websocketInitializer} from '../../shared/service/auth.service';
 import {AppSettingsService} from '../../shared/service/app-settings.service';
 import {AuthInitializationService} from './auth-initialization-service';
+import {isTransientNetworkError} from '../util/network-error.util';
 
 const SETTINGS_TIMEOUT_MS = 10000;
 
@@ -50,7 +51,9 @@ export function initializeAuthFactory() {
                 },
                 error: (err) => {
                   console.warn('[Auth] Token refresh failed on startup:', err);
-                  authService.clearSessionOnLoginPage();
+                  if (!isTransientNetworkError(err)) {
+                    authService.clearSessionOnLoginPage();
+                  }
                   authInitService.markAsInitialized();
                   resolve();
                 }

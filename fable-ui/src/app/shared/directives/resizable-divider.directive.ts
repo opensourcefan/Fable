@@ -1,4 +1,4 @@
-import { Directive, ElementRef, Input, OnDestroy, OnInit, Renderer2, inject } from '@angular/core';
+import { Directive, ElementRef, Input, NgZone, OnDestroy, OnInit, Renderer2, inject } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { MobileUxService } from '../../core/services/mobile-ux.service';
 import { UiPreferencesService } from '../service/ui-preferences.service';
@@ -30,6 +30,7 @@ export class ResizableDividerDirective implements OnInit, OnDestroy {
   private startScrollTop = 0;
   private target!: HTMLElement;
   private unlisten: (() => void)[] = [];
+  private dragUnlisten: (() => void)[] = [];
   private rafId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private mutationObserver: MutationObserver | null = null;
@@ -40,6 +41,7 @@ export class ResizableDividerDirective implements OnInit, OnDestroy {
 
   private el = inject(ElementRef);
   private renderer = inject(Renderer2);
+  private ngZone = inject(NgZone);
   private mobileUx = inject(MobileUxService);
   private uiPrefs = inject(UiPreferencesService);
 
@@ -95,162 +97,182 @@ export class ResizableDividerDirective implements OnInit, OnDestroy {
     this.renderer.appendChild(this.handle, this.grip);
     this.renderer.appendChild(document.body, this.handle);
 
-    // Position handle over the correct edge of the target
-    this.scheduleUpdateHandlePosition();
-    requestAnimationFrame(() => this.scheduleUpdateHandlePosition());
-    requestAnimationFrame(() => this.scheduleUpdateHandlePosition());
-
-    // Keep handle synced when target dimensions change without window resize events
-    if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => this.scheduleUpdateHandlePosition());
-      this.resizeObserver.observe(this.target);
-    }
-
-    // Keep handle positioned correctly on scroll/resize
-    const updatePos = () => this.scheduleUpdateHandlePosition();
-    window.addEventListener('resize', updatePos);
-    window.addEventListener('scroll', updatePos, true);
-    this.unlisten.push(
-      () => window.removeEventListener('resize', updatePos),
-      () => window.removeEventListener('scroll', updatePos, true)
-    );
-
-    // Watch DOM mutations on body so overlays/dialogs immediately hide the handle.
-    if (typeof MutationObserver !== 'undefined') {
-      this.mutationObserver = new MutationObserver(() => {
-        this.scheduleUpdateHandlePosition();
-      });
-      this.mutationObserver.observe(document.body, {
-        childList: true,
-        attributes: true,
-        attributeFilter: ['class']
-      });
-    }
-
-    // Track CSS transitions so the handle stays attached while panels slide open/closed
-    const onTransitionStart = () => {
-      if (!this.isTransitioning) {
-        this.isTransitioning = true;
-        const loop = () => {
-          this.scheduleUpdateHandlePosition();
-          if (this.isTransitioning) {
-            requestAnimationFrame(loop);
-          }
-        };
-        requestAnimationFrame(loop);
-      }
-    };
-    const onTransitionEnd = () => {
-      this.isTransitioning = false;
+    // Position handle over the correct edge of the target and bind all DOM/scroll/resize
+    // listeners outside NgZone so mousemoves, scrolls, and DOM mutations never trigger
+    // unnecessary Angular change detection cycles.
+    this.ngZone.runOutsideAngular(() => {
       this.scheduleUpdateHandlePosition();
-    };
+      requestAnimationFrame(() => this.scheduleUpdateHandlePosition());
+      requestAnimationFrame(() => this.scheduleUpdateHandlePosition());
 
-    this.target.addEventListener('transitionstart', onTransitionStart);
-    this.target.addEventListener('transitionend', onTransitionEnd);
-    this.target.addEventListener('transitioncancel', onTransitionEnd);
+      // Keep handle synced when target dimensions change without window resize events
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(() => this.scheduleUpdateHandlePosition());
+        this.resizeObserver.observe(this.target);
+      }
 
-    this.unlisten.push(
-      () => this.target.removeEventListener('transitionstart', onTransitionStart),
-      () => this.target.removeEventListener('transitionend', onTransitionEnd),
-      () => this.target.removeEventListener('transitioncancel', onTransitionEnd)
-    );
+      // Keep handle positioned correctly on scroll/resize
+      const updatePos = () => this.scheduleUpdateHandlePosition();
+      window.addEventListener('resize', updatePos, { passive: true });
+      window.addEventListener('scroll', updatePos, { capture: true, passive: true });
+      this.unlisten.push(
+        () => window.removeEventListener('resize', updatePos),
+        () => window.removeEventListener('scroll', updatePos, true)
+      );
+
+      // Watch DOM mutations on body so overlays/dialogs immediately hide the handle.
+      if (typeof MutationObserver !== 'undefined') {
+        this.mutationObserver = new MutationObserver(() => {
+          this.scheduleUpdateHandlePosition();
+        });
+        this.mutationObserver.observe(document.body, {
+          childList: true,
+          attributes: true,
+          attributeFilter: ['class']
+        });
+      }
+
+      // Track CSS transitions so the handle stays attached while panels slide open/closed
+      const onTransitionStart = () => {
+        if (!this.isTransitioning) {
+          this.isTransitioning = true;
+          const loop = () => {
+            this.scheduleUpdateHandlePosition();
+            if (this.isTransitioning) {
+              this.animationLoopId = requestAnimationFrame(loop);
+            } else {
+              this.animationLoopId = null;
+            }
+          };
+          this.animationLoopId = requestAnimationFrame(loop);
+        }
+      };
+      const onTransitionEnd = () => {
+        this.isTransitioning = false;
+        if (this.animationLoopId) {
+          cancelAnimationFrame(this.animationLoopId);
+          this.animationLoopId = null;
+        }
+        this.scheduleUpdateHandlePosition();
+      };
+
+      this.target.addEventListener('transitionstart', onTransitionStart);
+      this.target.addEventListener('transitionend', onTransitionEnd);
+      this.target.addEventListener('transitioncancel', onTransitionEnd);
+
+      this.unlisten.push(
+        () => this.target.removeEventListener('transitionstart', onTransitionStart),
+        () => this.target.removeEventListener('transitionend', onTransitionEnd),
+        () => this.target.removeEventListener('transitioncancel', onTransitionEnd)
+      );
+
+      // Hover styles (desktop mouse only)
+      const onMouseEnter = () => {
+        if (this.isThumbHandleMode()) {
+          return;
+        }
+        this.renderer.setStyle(this.handle, 'background', ResizableDividerDirective.GRIP_COLOR);
+        this.renderer.setStyle(this.handle, 'opacity', '0.5');
+        this.renderer.setStyle(this.handle, 'border-radius', '3px');
+        this.renderer.setStyle(this.grip, 'opacity', '1');
+      };
+      const onMouseLeave = () => {
+        if (!this.dragging) {
+          this.applyHandlePresentation();
+        }
+      };
+      this.handle.addEventListener('mouseenter', onMouseEnter);
+      this.handle.addEventListener('mouseleave', onMouseLeave);
+      this.unlisten.push(
+        () => this.handle.removeEventListener('mouseenter', onMouseEnter),
+        () => this.handle.removeEventListener('mouseleave', onMouseLeave)
+      );
+
+      const onPointerMove = (e: PointerEvent) => {
+        if (!this.dragging || (this.activePointerId !== null && e.pointerId !== this.activePointerId)) {
+          return;
+        }
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.rafId = requestAnimationFrame(() => {
+          const delta = this.blResizable === 'right'
+            ? e.clientX - this.startX
+            : this.startX - e.clientX;
+          const newWidth = Math.min(this.maxWidth, Math.max(this.minWidth, this.startWidth + delta));
+          this.renderer.setStyle(this.target, 'width', newWidth + 'px');
+          if (this.storageKey) {
+            localStorage.setItem(this.storageKey, String(newWidth));
+          }
+          if (this.cssVar) {
+            document.documentElement.style.setProperty(this.cssVar, newWidth + 'px');
+          } else if (this.storageKey === 'bl-sidebar-width') {
+            document.documentElement.style.setProperty('--sidebar-width', newWidth + 'px');
+          }
+
+          const scrollContainer = this.getScrollContainer();
+          if (scrollContainer) {
+            const deltaY = e.clientY - this.startY;
+            scrollContainer.scrollTop = this.startScrollTop + deltaY;
+          }
+
+          this.scheduleUpdateHandlePosition();
+        });
+        e.preventDefault();
+      };
+
+      const endDrag = (e?: PointerEvent) => {
+        if (!this.dragging) {
+          return;
+        }
+        this.dragging = false;
+        this.clearDragListeners();
+        const pointerId = e?.pointerId ?? this.activePointerId;
+        if (pointerId !== null) {
+          try {
+            this.handle.releasePointerCapture?.(pointerId);
+          } catch {
+            // Capture may already be gone after fullscreen / lostpointercapture.
+          }
+        }
+        this.activePointerId = null;
+        this.renderer.removeClass(document.body, 'bl-resizing');
+        this.applyHandlePresentation();
+      };
+
+      const onPointerDown = (e: PointerEvent) => {
+        this.dragging = true;
+        this.activePointerId = e.pointerId;
+        this.startX = e.clientX;
+        this.startY = e.clientY;
+        this.startWidth = this.target.offsetWidth;
+        this.startScrollTop = this.getScrollContainer()?.scrollTop ?? 0;
+        this.renderer.addClass(document.body, 'bl-resizing');
+        this.handle.setPointerCapture?.(e.pointerId);
+        this.clearDragListeners();
+        this.dragUnlisten.push(
+          this.renderer.listen(document, 'pointermove', onPointerMove),
+          this.renderer.listen(document, 'pointerup', endDrag),
+          this.renderer.listen(document, 'pointercancel', endDrag)
+        );
+        e.preventDefault();
+        e.stopPropagation();
+      };
+
+      const onFullscreenChange = () => {
+        endDrag();
+        this.scheduleUpdateHandlePosition();
+      };
+
+      this.unlisten.push(
+        this.renderer.listen(this.handle, 'pointerdown', onPointerDown),
+        this.renderer.listen(this.handle, 'lostpointercapture', () => endDrag()),
+        addFullscreenChangeListener(onFullscreenChange),
+      );
+    });
 
     // Re-apply presentation when the user toggles always-visible handles
     this.prefsSub = this.uiPrefs.showResizeHandles$.subscribe(() => {
       this.scheduleUpdateHandlePosition();
     });
-
-    // Hover styles (desktop mouse only)
-    this.handle.addEventListener('mouseenter', () => {
-      if (this.isThumbHandleMode()) {
-        return;
-      }
-      this.renderer.setStyle(this.handle, 'background', ResizableDividerDirective.GRIP_COLOR);
-      this.renderer.setStyle(this.handle, 'opacity', '0.5');
-      this.renderer.setStyle(this.handle, 'border-radius', '3px');
-      this.renderer.setStyle(this.grip, 'opacity', '1');
-    });
-    this.handle.addEventListener('mouseleave', () => {
-      if (!this.dragging) {
-        this.applyHandlePresentation();
-      }
-    });
-
-    const onPointerDown = (e: PointerEvent) => {
-      this.dragging = true;
-      this.activePointerId = e.pointerId;
-      this.startX = e.clientX;
-      this.startY = e.clientY;
-      this.startWidth = this.target.offsetWidth;
-      this.startScrollTop = this.getScrollContainer()?.scrollTop ?? 0;
-      this.renderer.addClass(document.body, 'bl-resizing');
-      this.handle.setPointerCapture?.(e.pointerId);
-      e.preventDefault();
-      e.stopPropagation();
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (!this.dragging || (this.activePointerId !== null && e.pointerId !== this.activePointerId)) {
-        return;
-      }
-      if (this.rafId) cancelAnimationFrame(this.rafId);
-      this.rafId = requestAnimationFrame(() => {
-        const delta = this.blResizable === 'right'
-          ? e.clientX - this.startX
-          : this.startX - e.clientX;
-        const newWidth = Math.min(this.maxWidth, Math.max(this.minWidth, this.startWidth + delta));
-        this.renderer.setStyle(this.target, 'width', newWidth + 'px');
-        if (this.storageKey) {
-          localStorage.setItem(this.storageKey, String(newWidth));
-        }
-        if (this.cssVar) {
-          document.documentElement.style.setProperty(this.cssVar, newWidth + 'px');
-        } else if (this.storageKey === 'bl-sidebar-width') {
-          document.documentElement.style.setProperty('--sidebar-width', newWidth + 'px');
-        }
-
-        const scrollContainer = this.getScrollContainer();
-        if (scrollContainer) {
-          const deltaY = e.clientY - this.startY;
-          scrollContainer.scrollTop = this.startScrollTop + deltaY;
-        }
-
-        this.scheduleUpdateHandlePosition();
-      });
-      e.preventDefault();
-    };
-
-    const endDrag = (e?: PointerEvent) => {
-      if (!this.dragging) {
-        return;
-      }
-      this.dragging = false;
-      const pointerId = e?.pointerId ?? this.activePointerId;
-      if (pointerId !== null) {
-        try {
-          this.handle.releasePointerCapture?.(pointerId);
-        } catch {
-          // Capture may already be gone after fullscreen / lostpointercapture.
-        }
-      }
-      this.activePointerId = null;
-      this.renderer.removeClass(document.body, 'bl-resizing');
-      this.applyHandlePresentation();
-    };
-
-    const onFullscreenChange = () => {
-      endDrag();
-      this.scheduleUpdateHandlePosition();
-    };
-
-    this.unlisten.push(
-      this.renderer.listen(this.handle, 'pointerdown', onPointerDown),
-      this.renderer.listen(this.handle, 'lostpointercapture', () => endDrag()),
-      this.renderer.listen(document, 'pointermove', onPointerMove),
-      this.renderer.listen(document, 'pointerup', endDrag),
-      this.renderer.listen(document, 'pointercancel', endDrag),
-      addFullscreenChangeListener(onFullscreenChange),
-    );
   }
 
   /**
@@ -321,14 +343,21 @@ export class ResizableDividerDirective implements OnInit, OnDestroy {
     }) ?? null;
   }
 
+  private clearDragListeners(): void {
+    this.dragUnlisten.forEach(fn => fn());
+    this.dragUnlisten = [];
+  }
+
   private scheduleUpdateHandlePosition(): void {
     if (this.updateScheduled) {
       return;
     }
     this.updateScheduled = true;
-    requestAnimationFrame(() => {
-      this.updateScheduled = false;
-      this.updateHandlePosition();
+    this.ngZone.runOutsideAngular(() => {
+      requestAnimationFrame(() => {
+        this.updateScheduled = false;
+        this.updateHandlePosition();
+      });
     });
   }
 
@@ -397,13 +426,18 @@ export class ResizableDividerDirective implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.isTransitioning = false;
+    this.clearDragListeners();
     if (this.dragging) {
       this.dragging = false;
       this.activePointerId = null;
       this.renderer.removeClass(document.body, 'bl-resizing');
     }
     if (this.rafId) cancelAnimationFrame(this.rafId);
-    if (this.animationLoopId) cancelAnimationFrame(this.animationLoopId);
+    if (this.animationLoopId) {
+      cancelAnimationFrame(this.animationLoopId);
+      this.animationLoopId = null;
+    }
     this.prefsSub?.unsubscribe();
     this.resizeObserver?.disconnect();
     this.mutationObserver?.disconnect();

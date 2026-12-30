@@ -1,6 +1,6 @@
 import {inject} from '@angular/core';
 import {CanActivateFn, Router, UrlTree} from '@angular/router';
-import {catchError, filter, map, Observable, of, take, timer} from 'rxjs';
+import {catchError, filter, finalize, map, Observable, of, take, timer} from 'rxjs';
 import {AuthService} from '../../shared/service/auth.service';
 import {isTransientNetworkError} from '../util/network-error.util';
 
@@ -52,6 +52,9 @@ export const AuthGuard: CanActivateFn = (_route, _state) => {
         }
         authService.clearSessionOnLoginPage();
         return of(router.createUrlTree(['/login'], {queryParams: {reason: 'session_expired'}}));
+      }),
+      finalize(() => {
+        authService.isRefreshing = false;
       })
     );
   }

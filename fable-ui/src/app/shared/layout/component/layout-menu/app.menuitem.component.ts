@@ -105,17 +105,32 @@ export class AppMenuitemComponent implements OnInit, OnDestroy {
   private touchStartY: number | null = null;
   private suppressTapUntil = 0;
 
+  private cachedRouteActiveUrl: string | null = null;
+  private cachedRouteActiveItem: AppMenuItem | undefined;
+  private cachedRouteActiveValue = false;
+
   get isRouteActive(): boolean {
-    const queryParams = this.router.parseUrl(this.router.url).queryParams as Record<string, unknown>;
+    const currentUrl = this.router.url;
+    if (this.cachedRouteActiveUrl === currentUrl && this.cachedRouteActiveItem === this.item) {
+      return this.cachedRouteActiveValue;
+    }
+    this.cachedRouteActiveUrl = currentUrl;
+    this.cachedRouteActiveItem = this.item;
+    this.cachedRouteActiveValue = this.computeIsRouteActive(currentUrl);
+    return this.cachedRouteActiveValue;
+  }
+
+  private computeIsRouteActive(currentUrl: string): boolean {
+    const queryParams = this.router.parseUrl(currentUrl).queryParams as Record<string, unknown>;
     if (this.item?.activeMatch) {
-      return this.item.activeMatch(this.router.url, queryParams);
+      return this.item.activeMatch(currentUrl, queryParams);
     }
 
     if (!this.item?.routerLink?.[0]) return false;
-    if (this.router.url.split('?')[0] !== this.item.routerLink[0]) return false;
+    if (currentUrl.split('?')[0] !== this.item.routerLink[0]) return false;
     // Don't highlight (e.g.) "All Books" when a Media Type filter is active —
     // those rows carry their own active state and should own the highlight.
-    const filterParam = this.router.parseUrl(this.router.url).queryParams['filter'];
+    const filterParam = queryParams['filter'];
     if (typeof filterParam === 'string' &&
         (filterParam.includes('customMediaType:') || filterParam.includes('customBookType:'))) {
       return false;

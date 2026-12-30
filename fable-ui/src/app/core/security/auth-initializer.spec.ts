@@ -4,6 +4,7 @@ import {initializeAuthFactory} from './auth-initializer';
 import {AuthInitializationService} from './auth-initialization-service';
 import {AuthService} from '../../shared/service/auth.service';
 import {AppSettingsService, PublicAppSettings} from '../../shared/service/app-settings.service';
+import {HttpErrorResponse} from '@angular/common/http';
 import {BehaviorSubject, Observable, of} from 'rxjs';
 
 const defaultPublicSettings: PublicAppSettings = {
@@ -116,6 +117,28 @@ describe('initializeAuthFactory', () => {
 
     expect(refreshSpy).toHaveBeenCalled();
     expect(clearSpy).toHaveBeenCalled();
+    expect(markSpy).toHaveBeenCalled();
+  });
+
+  it('should preserve session on startup when token refresh fails with a transient 503 outage', async () => {
+    const authService = TestBed.inject(AuthService);
+    vi.spyOn(authService, 'hasValidInternalAccessToken').mockReturnValue(false);
+    vi.spyOn(authService, 'getInternalRefreshToken').mockReturnValue('dummy-refresh-token');
+    const refreshSpy = vi.spyOn(authService, 'internalRefreshToken').mockReturnValue(new Observable(subscriber => {
+      subscriber.error(new HttpErrorResponse({status: 503}));
+    }));
+    const clearSpy = vi.spyOn(authService, 'clearSessionOnLoginPage');
+    const markSpy = vi.spyOn(authInitService, 'markAsInitialized');
+
+    const factory = TestBed.runInInjectionContext(() => initializeAuthFactory());
+    const initPromise = TestBed.runInInjectionContext(() => factory());
+
+    publicSettingsSubject.next(defaultPublicSettings);
+
+    await initPromise;
+
+    expect(refreshSpy).toHaveBeenCalled();
+    expect(clearSpy).not.toHaveBeenCalled();
     expect(markSpy).toHaveBeenCalled();
   });
 });

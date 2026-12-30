@@ -1,7 +1,7 @@
 import {HttpErrorResponse} from '@angular/common/http';
 import {TestBed} from '@angular/core/testing';
 import {Router} from '@angular/router';
-import {firstValueFrom, of, throwError} from 'rxjs';
+import {firstValueFrom, of, Subject, throwError} from 'rxjs';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {AuthGuard} from './auth.guard';
 import {AuthService} from '../../shared/service/auth.service';
@@ -133,5 +133,21 @@ describe('AuthGuard', () => {
 
     expect(authServiceMock.clearSessionOnLoginPage).not.toHaveBeenCalled();
     expect(resolved).toBe(false);
+  });
+
+  it('releases isRefreshing lock when navigation is cancelled mid-refresh', () => {
+    const pendingRefresh$ = new Subject<never>();
+    authServiceMock.getInternalAccessToken.mockReturnValue('expired-access');
+    authServiceMock.getInternalAccessTokenExpiry.mockReturnValue(Date.now() - 1_000);
+    authServiceMock.getInternalDefaultPassword.mockReturnValue(false);
+    authServiceMock.getInternalRefreshToken.mockReturnValue('refresh-token');
+    authServiceMock.internalRefreshToken.mockReturnValue(pendingRefresh$.asObservable());
+
+    const result = TestBed.runInInjectionContext(() => AuthGuard({} as never, {} as never));
+    const sub = (result as import('rxjs').Observable<unknown>).subscribe();
+
+    expect(authServiceMock.isRefreshing).toBe(true);
+    sub.unsubscribe();
+    expect(authServiceMock.isRefreshing).toBe(false);
   });
 });

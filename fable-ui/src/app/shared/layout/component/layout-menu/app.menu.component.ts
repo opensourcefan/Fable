@@ -21,7 +21,7 @@ import {StoryArcService} from '../../../../features/story-arc/service/story-arc.
 import {DialogLauncherService} from '../../../services/dialog-launcher.service';
 import {TranslocoDirective, TranslocoService} from '@jsverse/transloco';
 import {Menu} from 'primeng/menu';
-import {Router} from '@angular/router';
+import {NavigationEnd, Router} from '@angular/router';
 import {TooltipModule} from 'primeng/tooltip';
 import {Popover} from 'primeng/popover';
 import {CheckboxModule} from 'primeng/checkbox';
@@ -203,7 +203,11 @@ export class AppMenuComponent implements OnInit, OnDestroy {
     }));
 
     this.syncActiveBookTypeFilterFromUrl();
-    this.subscriptions.add(this.router.events.subscribe(() => this.syncActiveBookTypeFilterFromUrl()));
+    this.subscriptions.add(
+      this.router.events
+        .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
+        .subscribe(() => this.syncActiveBookTypeFilterFromUrl())
+    );
 
     this.versionService.getVersion().pipe(
       map(data => this.resolveVersionInfoWithCache(data)),

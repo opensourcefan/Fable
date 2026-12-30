@@ -1,6 +1,6 @@
 import {HttpErrorResponse, HttpEvent, HttpHandlerFn, HttpInterceptorFn, HttpRequest} from '@angular/common/http';
 import {inject} from '@angular/core';
-import {catchError, filter, switchMap, take} from 'rxjs/operators';
+import {catchError, filter, finalize, switchMap, take} from 'rxjs/operators';
 import {Observable, throwError, timer} from 'rxjs';
 import {AuthService} from '../../shared/service/auth.service';
 import {API_CONFIG} from '../config/api-config';
@@ -52,7 +52,6 @@ function handle401Error(authService: AuthService, request: HttpRequest<unknown>,
         authService.isRefreshing = false;
         const {accessToken, refreshToken} = response;
         if (accessToken && refreshToken) {
-          authService.saveInternalTokens(response);
           authService.refreshTokenSubject.next(accessToken);
         }
         return next(request.clone({
@@ -70,6 +69,9 @@ function handle401Error(authService: AuthService, request: HttpRequest<unknown>,
           authService.forceLogout('session_expired');
         }
         return throwError(() => err);
+      }),
+      finalize(() => {
+        authService.isRefreshing = false;
       })
     );
   }
