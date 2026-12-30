@@ -240,4 +240,72 @@ class FileAsBookProcessorTest {
         verify(bookFileProcessor, times(2)).processFile(any());
         verify(bookEventBroadcaster, times(2)).broadcastBookAddEvent(any());
     }
+
+    @Test
+    void outerBatchMethodsAreNotTransactionalToPreventNestedRequiresNewConnectionDeadlock() throws Exception {
+        var processLibraryFilesMethod = FileAsBookProcessor.class.getMethod("processLibraryFiles", List.class, LibraryEntity.class);
+        var processGroupedMethod = FileAsBookProcessor.class.getMethod("processLibraryFilesGrouped", java.util.Map.class, LibraryEntity.class, java.util.function.BiConsumer.class);
+        var groupTxMethod = FileAsBookProcessor.class.getMethod("processGroupTransactionally", List.class, LibraryEntity.class);
+
+        org.assertj.core.api.Assertions.assertThat(
+                processLibraryFilesMethod.isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)
+        ).isFalse();
+        org.assertj.core.api.Assertions.assertThat(
+                processGroupedMethod.isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)
+        ).isFalse();
+        org.assertj.core.api.Assertions.assertThat(
+                groupTxMethod.isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)
+        ).isTrue();
+    }
+
+    @Test
+    void processGroupTransactionally_defersKoboAutoShelfToAfterCommitAndSkipsStagedBooks() {
+        LibraryEntity libraryEntity = new LibraryEntity();
+        LibraryPathEntity libraryPathEntity = new LibraryPathEntity();
+        libraryPathEntity.setId(1L);
+        libraryPathEntity.setPath("/library/path");
+
+        LibraryFile stagedFile = LibraryFile.builder()
+                .libraryEntity(libraryEntity)
+                .libraryPathEntity(libraryPathEntity)
+                .fileName("staged.epub")
+                .fileSubPath("books")
+                .bookFileType(BookFileType.EPUB)
+                .build();
+        LibraryFile releasedFile = LibraryFile.builder()
+                .libraryEntity(libraryEntity)
+                .libraryPathEntity(libraryPathEntity)
+                .fileName("released.epub")
+                .fileSubPath("books")
+                .bookFileType(BookFileType.EPUB)
+                .build();
+
+        Book stagedBook = Book.builder().id(10L).staged(true).build();
+        Book releasedBook = Book.builder().id(20L).staged(false).build();
+
+        when(processorRegistry.getProcessorOrThrow(BookFileType.EPUB)).thenReturn(bookFileProcessor);
+        when(bookFileProcessor.processFile(stagedFile)).thenReturn(new FileProcessResult(stagedBook, FileProcessStatus.NEW));
+        when(bookFileProcessor.processFile(releasedFile)).thenReturn(new FileProcessResult(releasedBook, FileProcessStatus.NEW));
+
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            fileAsBookProcessor.processGroupTransactionally(List.of(stagedFile), libraryEntity);
+            fileAsBookProcessor.processGroupTransactionally(List.of(releasedFile), libraryEntity);
+
+            // Neither broadcast nor Kobo auto-shelf should fire before commit
+            verify(bookEventBroadcaster, never()).broadcastBookAddEvent(any());
+            verify(koboAutoShelfService, never()).autoAddBookToKoboShelves(any());
+
+            for (var sync : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+
+            verify(bookEventBroadcaster).broadcastBookAddEvent(stagedBook);
+            verify(bookEventBroadcaster).broadcastBookAddEvent(releasedBook);
+            verify(koboAutoShelfService, never()).autoAddBookToKoboShelves(10L);
+            verify(koboAutoShelfService).autoAddBookToKoboShelves(20L);
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
 }

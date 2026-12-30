@@ -75,31 +75,26 @@ public class FileAsBookProcessor {
         this.audiobookMetadataExtractor = audiobookMetadataExtractor;
     }
 
-    @Transactional
     public void processLibraryFiles(List<LibraryFile> libraryFiles, LibraryEntity libraryEntity) {
         Map<String, List<LibraryFile>> groups = BookFileGroupingUtils.groupByBaseName(libraryFiles);
         processLibraryFilesGrouped(groups, libraryEntity);
     }
 
-    @Transactional
     public void processLibraryFilesGrouped(Map<String, List<LibraryFile>> groups, LibraryEntity libraryEntity) {
         processLibraryFilesGrouped(groups, libraryEntity, null);
     }
 
-    @Transactional
     public void processLibraryFilesGrouped(Map<String, List<LibraryFile>> groups, LibraryEntity libraryEntity, BiConsumer<Integer, Integer> progressCallback) {
-        LibraryEntity managedLibrary = ensureManaged(libraryEntity);
         int total = groups.size();
         int current = 0;
         for (Map.Entry<String, List<LibraryFile>> entry : groups.entrySet()) {
-            entry.getValue().forEach(lf -> lf.setLibraryEntity(managedLibrary));
-            processGroupWithErrorHandling(entry.getValue(), managedLibrary);
+            processGroupWithErrorHandling(entry.getValue(), libraryEntity);
             current++;
             if (progressCallback != null) {
                 progressCallback.accept(current, total);
             }
         }
-        log.info("Finished processing library '{}'", managedLibrary.getName());
+        log.info("Finished processing library '{}'", libraryEntity.getName());
     }
 
     private LibraryEntity ensureManaged(LibraryEntity entity) {
@@ -119,7 +114,10 @@ public class FileAsBookProcessor {
 
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void processGroupTransactionally(List<LibraryFile> group, LibraryEntity libraryEntity) {
-        Optional<LibraryFile> primaryFile = findBestPrimaryFile(group, libraryEntity);
+        LibraryEntity managedLibrary = ensureManaged(libraryEntity);
+        group.forEach(lf -> lf.setLibraryEntity(managedLibrary));
+
+        Optional<LibraryFile> primaryFile = findBestPrimaryFile(group, managedLibrary);
         if (primaryFile.isEmpty()) {
             log.warn("No suitable book file found in group");
             return;
@@ -142,17 +140,27 @@ public class FileAsBookProcessor {
             return;
         }
 
+        Runnable postCommitActions = () -> {
+            bookEventBroadcaster.broadcastBookAddEvent(result.getBook());
+            if (!Boolean.TRUE.equals(result.getBook().getStaged())) {
+                try {
+                    koboAutoShelfService.autoAddBookToKoboShelves(result.getBook().getId());
+                } catch (Exception e) {
+                    log.warn("Failed to auto-add book {} to Kobo shelves after commit: {}", result.getBook().getId(), e.getMessage());
+                }
+            }
+        };
+
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    bookEventBroadcaster.broadcastBookAddEvent(result.getBook());
+                    postCommitActions.run();
                 }
             });
         } else {
-            bookEventBroadcaster.broadcastBookAddEvent(result.getBook());
+            postCommitActions.run();
         }
-        koboAutoShelfService.autoAddBookToKoboShelves(result.getBook().getId());
 
         List<LibraryFile> additionalFiles = group.stream()
                 .filter(f -> !f.equals(primary))

@@ -1,5 +1,6 @@
 package org.fable.service.kobo;
 
+import org.fable.model.dto.FableUser;
 import org.fable.model.entity.BookEntity;
 import org.fable.model.entity.KoboUserSettingsEntity;
 import org.fable.model.entity.ShelfEntity;
@@ -7,6 +8,8 @@ import org.fable.model.enums.ShelfType;
 import org.fable.repository.BookRepository;
 import org.fable.repository.KoboUserSettingsRepository;
 import org.fable.repository.ShelfRepository;
+import org.fable.service.library.LibraryVisibilityService;
+import org.fable.service.user.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Map;
 import java.util.HashSet;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -27,6 +31,8 @@ public class KoboAutoShelfService {
     private final ShelfRepository shelfRepository;
     private final BookRepository bookRepository;
     private final KoboCompatibilityService koboCompatibilityService;
+    private final UserService userService;
+    private final LibraryVisibilityService libraryVisibilityService;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void autoAddBookToKoboShelves(Long bookId) {
@@ -45,6 +51,23 @@ public class KoboAutoShelfService {
         if (eligibleUsers.isEmpty()) {
             log.debug("No Kobo auto-add enabled users for book {}", book.getId());
             return;
+        }
+
+        Long libraryId = book.getLibrary() != null ? book.getLibrary().getId() : null;
+        if (libraryId != null && userService != null && libraryVisibilityService != null) {
+            Map<Long, FableUser> usersById = userService.getFableUsers().stream()
+                    .filter(u -> u.getId() != null)
+                    .collect(Collectors.toMap(FableUser::getId, Function.identity(), (a, b) -> a));
+            eligibleUsers = eligibleUsers.stream()
+                    .filter(setting -> {
+                        FableUser user = usersById.get(setting.getUserId());
+                        return user != null && libraryVisibilityService.isLibraryAccessible(user, libraryId);
+                    })
+                    .toList();
+            if (eligibleUsers.isEmpty()) {
+                log.debug("No Kobo auto-add users have access to library {} for book {}", libraryId, book.getId());
+                return;
+            }
         }
 
         List<Long> userIds = eligibleUsers.stream()
@@ -89,6 +112,11 @@ public class KoboAutoShelfService {
     private boolean isBookEligible(BookEntity book) {
         if (book == null) {
             log.warn("Book not found for Kobo auto-add");
+            return false;
+        }
+
+        if (Boolean.TRUE.equals(book.getStaged())) {
+            log.debug("Book {} is staged, skipping Kobo auto-add until released", book.getId());
             return false;
         }
 

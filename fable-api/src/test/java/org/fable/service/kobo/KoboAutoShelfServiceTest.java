@@ -1,13 +1,17 @@
 package org.fable.service.kobo;
 
+import org.fable.model.dto.FableUser;
 import org.fable.model.entity.BookEntity;
 import org.fable.model.entity.FableUserEntity;
 import org.fable.model.entity.KoboUserSettingsEntity;
+import org.fable.model.entity.LibraryEntity;
 import org.fable.model.entity.ShelfEntity;
 import org.fable.model.enums.ShelfType;
 import org.fable.repository.BookRepository;
 import org.fable.repository.KoboUserSettingsRepository;
 import org.fable.repository.ShelfRepository;
+import org.fable.service.library.LibraryVisibilityService;
+import org.fable.service.user.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +37,12 @@ class KoboAutoShelfServiceTest {
 
     @Mock
     private KoboCompatibilityService koboCompatibilityService;
+
+    @Mock
+    private UserService userService;
+
+    @Mock
+    private LibraryVisibilityService libraryVisibilityService;
 
     @InjectMocks
     private KoboAutoShelfService koboAutoShelfService;
@@ -157,6 +167,44 @@ class KoboAutoShelfServiceTest {
         assert testBook.getShelves().contains(koboShelf1);
         assert testBook.getShelves().contains(koboShelf2);
         assert testBook.getShelves().size() == 2;
+    }
+
+    @Test
+    void autoAddBookToKoboShelves_withStagedBook_shouldReturnEarly() {
+        testBook.setStaged(true);
+        when(bookRepository.findById(1L)).thenReturn(Optional.of(testBook));
+
+        koboAutoShelfService.autoAddBookToKoboShelves(1L);
+
+        verify(koboUserSettingsRepository, never()).findByAutoAddToShelfTrueAndSyncEnabledTrue();
+        verify(bookRepository, never()).save(any());
+    }
+
+    @Test
+    void autoAddBookToKoboShelves_shouldFilterUsersByLibraryVisibility() {
+        LibraryEntity personalLibrary = new LibraryEntity();
+        personalLibrary.setId(42L);
+        testBook.setLibrary(personalLibrary);
+
+        FableUser user1Dto = FableUser.builder().id(100L).username("owner").build();
+        FableUser user2Dto = FableUser.builder().id(200L).username("other").build();
+
+        when(bookRepository.findById(1L)).thenReturn(Optional.of(testBook));
+        when(koboCompatibilityService.isBookSupportedForKobo(testBook)).thenReturn(true);
+        when(koboUserSettingsRepository.findByAutoAddToShelfTrueAndSyncEnabledTrue())
+                .thenReturn(List.of(settings1, settings2));
+        when(userService.getFableUsers()).thenReturn(List.of(user1Dto, user2Dto));
+        when(libraryVisibilityService.isLibraryAccessible(user1Dto, 42L)).thenReturn(true);
+        when(libraryVisibilityService.isLibraryAccessible(user2Dto, 42L)).thenReturn(false);
+        when(shelfRepository.findByUserIdInAndName(List.of(100L), ShelfType.KOBO.getName()))
+                .thenReturn(List.of(koboShelf1));
+
+        koboAutoShelfService.autoAddBookToKoboShelves(1L);
+
+        verify(shelfRepository).findByUserIdInAndName(List.of(100L), ShelfType.KOBO.getName());
+        verify(bookRepository).save(testBook);
+        assert testBook.getShelves().contains(koboShelf1);
+        assert !testBook.getShelves().contains(koboShelf2);
     }
 
     @Test

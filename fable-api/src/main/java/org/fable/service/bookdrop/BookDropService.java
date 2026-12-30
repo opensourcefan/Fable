@@ -68,6 +68,7 @@ public class BookDropService {
     private final BookRepository bookRepository;
     private final BookdropMonitoringService bookdropMonitoringService;
     private final NotificationService notificationService;
+    private final org.fable.service.event.BookEventBroadcaster bookEventBroadcaster;
     private final FailureNotificationService failureNotificationService;
     private final MetadataRefreshService metadataRefreshService;
     private final BookdropNotificationService bookdropNotificationService;
@@ -520,7 +521,11 @@ public class BookDropService {
         BookEntity bookEntity = bookRepository.findById(fileProcessResult.getBook().getId())
                 .orElseThrow(() -> ApiError.FILE_NOT_FOUND.createException("Book ID missing after import"));
 
-        notificationService.sendMessage(Topic.BOOK_ADD, fileProcessResult.getBook());
+        if (bookEventBroadcaster != null) {
+            bookEventBroadcaster.broadcastBookAddEvent(fileProcessResult.getBook());
+        } else {
+            notificationService.sendMessage(Topic.BOOK_ADD, fileProcessResult.getBook());
+        }
         MetadataUpdateContext context = MetadataUpdateContext.builder()
                 .bookEntity(bookEntity)
                 .metadataUpdateWrapper(MetadataUpdateWrapper.builder()
@@ -534,7 +539,9 @@ public class BookDropService {
                 .build();
 
         metadataRefreshService.updateBookMetadata(context);
-        koboAutoShelfService.autoAddBookToKoboShelves(bookEntity.getId());
+        if (!Boolean.TRUE.equals(bookEntity.getStaged())) {
+            koboAutoShelfService.autoAddBookToKoboShelves(bookEntity.getId());
+        }
 
         cleanupBookdropData(bookdropFile);
 

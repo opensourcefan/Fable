@@ -95,6 +95,7 @@ public class MetadataRefreshService {
     private final AuthenticationService authenticationService;
     private final TaskCancellationManager cancellationManager;
     private final NetworkResilienceService networkResilienceService;
+    private final org.fable.service.event.BookEventBroadcaster bookEventBroadcaster;
 
     @Autowired
     public MetadataRefreshService(
@@ -110,7 +111,8 @@ public class MetadataRefreshService {
             PlatformTransactionManager transactionManager,
             AuthenticationService authenticationService,
             TaskCancellationManager cancellationManager,
-            NetworkResilienceService networkResilienceService) {
+            NetworkResilienceService networkResilienceService,
+            @org.springframework.context.annotation.Lazy org.fable.service.event.BookEventBroadcaster bookEventBroadcaster) {
         this.libraryRepository = libraryRepository;
         this.metadataFetchJobRepository = metadataFetchJobRepository;
         this.bookMapper = bookMapper;
@@ -124,6 +126,26 @@ public class MetadataRefreshService {
         this.authenticationService = authenticationService;
         this.cancellationManager = cancellationManager;
         this.networkResilienceService = networkResilienceService;
+        this.bookEventBroadcaster = bookEventBroadcaster;
+    }
+
+    public MetadataRefreshService(
+            LibraryRepository libraryRepository,
+            MetadataFetchJobRepository metadataFetchJobRepository,
+            BookMapper bookMapper,
+            BookMetadataUpdater bookMetadataUpdater,
+            NotificationService notificationService,
+            AppSettingService appSettingService,
+            Map<MetadataProvider, BookParser> parserMap,
+            ObjectMapper objectMapper,
+            BookRepository bookRepository,
+            PlatformTransactionManager transactionManager,
+            AuthenticationService authenticationService,
+            TaskCancellationManager cancellationManager,
+            NetworkResilienceService networkResilienceService) {
+        this(libraryRepository, metadataFetchJobRepository, bookMapper, bookMetadataUpdater,
+                notificationService, appSettingService, parserMap, objectMapper, bookRepository,
+                transactionManager, authenticationService, cancellationManager, networkResilienceService, null);
     }
 
     public MetadataRefreshService(
@@ -746,7 +768,11 @@ public class MetadataRefreshService {
                 book.setShelves(filterShelvesByUserId(book.getShelves(), user.getId()));
             }
             
-            notificationService.sendMessage(Topic.BOOK_METADATA_UPDATE, book);
+            if (bookEventBroadcaster != null) {
+                bookEventBroadcaster.broadcastBookMetadataUpdateEvent(book);
+            } else {
+                notificationService.sendMessage(Topic.BOOK_METADATA_UPDATE, book);
+            }
         }
     }
 
