@@ -304,15 +304,7 @@ public class AudioMetadataService {
                     if (data == null || data.length == 0) {
                         return null;
                     }
-                    String mimeType = artwork.getMimeType();
-                    if (mimeType == null || mimeType.isEmpty()) {
-                        if (data.length > 2 && data[0] == (byte) 0x89 && data[1] == (byte) 0x50) {
-                            mimeType = "image/png";
-                        } else {
-                            mimeType = "image/jpeg";
-                        }
-                    }
-                    return new EmbeddedCover(data, mimeType);
+                    return new EmbeddedCover(data, resolveMimeType(artwork, data));
                 }
             }
         } catch (Exception e) {
@@ -327,8 +319,34 @@ public class AudioMetadataService {
     }
 
     public String getCoverArtMimeType(Path audioPath) {
-        EmbeddedCover cover = getEmbeddedCover(audioPath);
-        return cover != null ? cover.mimeType() : "image/jpeg";
+        try {
+            AudioFile audioFile = AudioFileIO.read(audioPath.toFile());
+            Tag tag = audioFile.getTag();
+            if (tag != null) {
+                Artwork artwork = tag.getFirstArtwork();
+                if (artwork != null) {
+                    String mimeType = artwork.getMimeType();
+                    if (mimeType != null && !mimeType.isEmpty()) {
+                        return mimeType;
+                    }
+                    return resolveMimeType(artwork, artwork.getBinaryData());
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Failed to detect cover art mime type: {}", e.getMessage());
+        }
+        return "image/jpeg";
+    }
+
+    private String resolveMimeType(Artwork artwork, byte[] data) {
+        String mimeType = artwork.getMimeType();
+        if (mimeType != null && !mimeType.isEmpty()) {
+            return mimeType;
+        }
+        if (data != null && data.length > 2 && data[0] == (byte) 0x89 && data[1] == (byte) 0x50) {
+            return "image/png";
+        }
+        return "image/jpeg";
     }
 
     private String getTagValue(Tag tag, FieldKey... keys) {
