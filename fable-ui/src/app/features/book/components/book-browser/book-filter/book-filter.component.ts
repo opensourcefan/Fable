@@ -64,9 +64,11 @@ export class BookFilterComponent implements OnInit, OnDestroy {
     this.filterMode$.next(safe);
   }
   @Input() searchFilteredBooks$: Observable<Book[]> | undefined;
+  @Input() showMobileClose = false;
 
   @Output() filterSelected = new EventEmitter<Record<string, string[]> | null>();
   @Output() filterModeChanged = new EventEmitter<BookFilterMode>();
+  @Output() closeRequested = new EventEmitter<void>();
 
   private readonly filterService = inject(BookFilterService);
   private readonly userService = inject(UserService);

@@ -10,11 +10,24 @@
       icon="pi pi-ellipsis-v"
       [text]="true"
       (click)="mobileSidebarPop.toggle($event)"
+      ariaLabel="Navigation"
       pTooltip="Navigation"
+      [tooltipDisabled]="mobileUx.isPhone"
       tooltipPosition="bottom">
     </p-button>
 
     <p-popover #mobileSidebarPop [dismissable]="true" styleClass="mobile-sidebar-popover" (onShow)="onMobileSidebarPopoverShow()" (onHide)="onMobileSidebarPopoverHide()">
+      <div class="mobile-popover-close-header">
+        <span class="mobile-popover-close-title">Navigation</span>
+        <p-button
+          icon="pi pi-times"
+          [text]="true"
+          [rounded]="true"
+          size="small"
+          (click)="mobileSidebarPop.hide()"
+          ariaLabel="Close navigation">
+        </p-button>
+      </div>
       <app-sidebar
         blResizable="right"
         storageKey="bl-sidebar-width"
@@ -286,15 +299,18 @@
       <p-button
         icon="pi pi-search"
         outlined
+        ariaLabel="Search"
         (click)="openMobileSearch()"/>
       @if (aiSearchEnabled) {
         <p-button
           icon="pi pi-sparkles"
           outlined
+          ariaLabel="AI Search"
           [ngClass]="{'status-starting': searchStatus === 'STARTING', 'status-error': searchStatus === 'ERROR', 'status-searching': isSearchActive, 'status-search-error': isSearchError, 'status-embedding': isBatchEmbedding}"
           class="mobile-ai-search-btn"
           (click)="openAiSearch(); isSearchError = false"
           [pTooltip]="searchStatus === 'STARTING' ? 'AI Search: Downloading Model...' : (searchStatus === 'ERROR' ? 'AI Search Unavailable' : (isSearchActive ? 'AI Search: Searching...' : (isSearchError ? 'AI Search: No results - click to retry' : 'AI Search')))"
+          [tooltipDisabled]="mobileUx.isPhone"
           tooltipPosition="bottom"
         />
       }
@@ -304,6 +320,7 @@
       <p-button
         icon="pi pi-ellipsis-v"
         outlined
+        ariaLabel="Menu"
         [class.mobile-trigger--active]="mobileOverflowOpen"
         (click)="mobileMenu.toggle($event)"
       />
@@ -505,8 +522,10 @@
       <p-button
         [icon]="isFullscreen ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
         outlined
+        [ariaLabel]="fullscreenTooltip"
         (click)="toggleFullscreen()"
         [pTooltip]="fullscreenTooltip"
+        [tooltipDisabled]="mobileUx.isPhone"
         tooltipPosition="bottom"
       />
     }
@@ -518,13 +537,24 @@
         [class.pulsating]="iconPulsating"
         [style]="{ color: iconColor }"
         (click)="notificationPopoverMobile.toggle($event)"
-        [attr.aria-label]="t('notificationAriaLabel')"
+        [ariaLabel]="t('notificationAriaLabel')"
       />
       @if (shouldShowNotificationBadge) {
         <span class="notification-badge" style="top: -0.3rem; right: -0.3rem;" [class.notification-badge--error]="hasErrorNotifications">{{ notificationBadgeCount }}</span>
       }
     </div>
     <p-popover #notificationPopoverMobile [dismissable]="true" styleClass="mobile-notifications-popover" (onShow)="onNotificationPopoverShow()" (onHide)="onNotificationPopoverHide()">
+      <div class="mobile-popover-close-header">
+        <span class="mobile-popover-close-title">{{ t('notificationAriaLabel') }}</span>
+        <p-button
+          icon="pi pi-times"
+          [text]="true"
+          [rounded]="true"
+          size="small"
+          (click)="notificationPopoverMobile.hide()"
+          ariaLabel="Close notifications">
+        </p-button>
+      </div>
       <app-unified-notification-popover-component></app-unified-notification-popover-component>
     </p-popover>
     </div>
@@ -563,7 +593,9 @@
           icon="pi pi-ellipsis-v"
           [text]="true"
           (click)="toggleMobileBookFilter($event)"
+          ariaLabel="Filters"
           pTooltip="Filters"
+          [tooltipDisabled]="mobileUx.isPhone"
           tooltipPosition="bottom">
         </p-button>
       </div>

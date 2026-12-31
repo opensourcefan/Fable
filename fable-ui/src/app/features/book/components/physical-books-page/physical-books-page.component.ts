@@ -1,8 +1,9 @@
 import {AsyncPipe} from '@angular/common';
 import {Component, OnDestroy, OnInit, inject} from '@angular/core';
+import {NavigationStart, Router} from '@angular/router';
 import {ProgressSpinner} from 'primeng/progressspinner';
 import {combineLatest, Observable, Subject, Subscription} from 'rxjs';
-import {map, startWith, takeUntil} from 'rxjs/operators';
+import {filter, map, startWith, takeUntil} from 'rxjs/operators';
 import {TranslocoDirective, TranslocoService} from '@jsverse/transloco';
 import {BookCardComponent} from '../book-browser/book-card/book-card.component';
 import {BookCardOverlayPreferenceService} from '../book-browser/book-card-overlay-preference.service';
@@ -56,6 +57,7 @@ export class PhysicalBooksPageComponent implements OnInit, OnDestroy {
   private readonly readStatusHelper = inject(ReadStatusHelper);
   private readonly mobileBackNavigation = inject(MobileBackNavigationService);
   private readonly mobileUx = inject(MobileUxService);
+  private readonly router = inject(Router);
   private readonly destroy$ = new Subject<void>();
 
   readonly bookCardOverlayPreferenceService = inject(BookCardOverlayPreferenceService);
@@ -71,6 +73,7 @@ export class PhysicalBooksPageComponent implements OnInit, OnDestroy {
   private viewerTouchStartY = 0;
   private viewerTouchMoved = false;
   private mobileViewerBackHandle: MobileBackHandle | null = null;
+  private viewerNavSub: Subscription | null = null;
 
   readonly vm$: Observable<PhysicalBooksViewModel> = combineLatest([
     this.bookService.bookState$,
@@ -163,6 +166,8 @@ export class PhysicalBooksPageComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.resizeSub?.unsubscribe();
+    this.viewerNavSub?.unsubscribe();
+    this.viewerNavSub = null;
     this.mobileViewerBackHandle?.release(false);
     this.mobileViewerBackHandle = null;
     this.destroy$.next();
@@ -170,6 +175,12 @@ export class PhysicalBooksPageComponent implements OnInit, OnDestroy {
   }
 
   get isMobileInteractionMode(): boolean {
+    if (this.mobileUx.layoutMode === 'phone') {
+      return true;
+    }
+    if (this.mobileUx.layoutMode === 'tablet' || this.mobileUx.layoutMode === 'desktop') {
+      return false;
+    }
     const shortEdge = Math.min(this.screenWidth, this.screenHeight);
     const longEdge = Math.max(this.screenWidth, this.screenHeight);
     return shortEdge <= this.MOBILE_BREAKPOINT && longEdge <= this.MOBILE_LONG_EDGE_MAX_PX;
@@ -192,6 +203,10 @@ export class PhysicalBooksPageComponent implements OnInit, OnDestroy {
   }
 
   get pageViewportHeight(): string {
+    const hasBottomHeader = typeof document !== 'undefined' && document.body.classList.contains('header-bottom');
+    if (hasBottomHeader) {
+      return 'calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))';
+    }
     return this.isMobileInteractionMode
       ? 'calc(100dvh - 4.4rem)'
       : 'calc(100dvh - 6.25rem)';
@@ -252,13 +267,28 @@ export class PhysicalBooksPageComponent implements OnInit, OnDestroy {
         this.closeMobileBookViewer();
       });
     }
+    if (!this.viewerNavSub && this.router?.events) {
+      this.viewerNavSub = this.router.events
+        .pipe(filter((event): event is NavigationStart => event instanceof NavigationStart))
+        .subscribe(() => {
+          this.closeMobileBookViewer(false);
+        });
+    }
     this.resetViewerTouch();
   }
 
-  closeMobileBookViewer(): void {
+  onViewerBackdropClick(event: MouseEvent): void {
+    if (event.target === event.currentTarget) {
+      this.closeMobileBookViewer();
+    }
+  }
+
+  closeMobileBookViewer(popHistory = true): void {
+    this.viewerNavSub?.unsubscribe();
+    this.viewerNavSub = null;
     this.mobileViewerBooks = [];
     this.mobileViewerIndex = -1;
-    this.mobileViewerBackHandle?.release();
+    this.mobileViewerBackHandle?.release(popHistory);
     this.mobileViewerBackHandle = null;
     this.resetViewerTouch();
   }

@@ -22,6 +22,16 @@
       <i class="pi pi-sliders-h"></i>
     </button>
     <p-popover #sectionVisibilityPop [dismissable]="true" appendTo="body" styleClass="sidebar-section-selector-popover">
+      <div class="section-selector-header">
+        <span class="section-selector-title">{{ t('showHideSidebarItems') }}</span>
+        <button
+          type="button"
+          class="section-selector-close-btn"
+          (click)="sectionVisibilityPop.hide()"
+          aria-label="Close">
+          <i class="pi pi-times" aria-hidden="true"></i>
+        </button>
+      </div>
       <div class="section-selector-list">
         <div class="section-selector-group-title">{{ t('homeItems') }}</div>
         @for (option of visibleHomeItemOptions; track option.key) {

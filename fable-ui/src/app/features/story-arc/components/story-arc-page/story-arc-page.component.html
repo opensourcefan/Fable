@@ -346,6 +346,29 @@
                           </p>
                         </div>
                       </div>
+                      @if (isEditMode) {
+                        <div class="mobile-edit-action-bar">
+                          <p-button icon="pi pi-times" styleClass="p-button-danger p-button-rounded p-button-sm remove-book-btn" (onClick)="removeBook(rowIndex, colIndex)" ariaLabel="Remove from Arc"></p-button>
+                          <p-button [icon]="item.isCore ? 'pi pi-star-fill' : 'pi pi-star'"
+                                  [styleClass]="item.isCore ? 'p-button-rounded p-button-sm core-toggle-btn active' : 'p-button-rounded p-button-sm core-toggle-btn'"
+                                  (onClick)="toggleBookCore(rowIndex, colIndex)"
+                                  [ariaLabel]="item.isCore ? 'Core Issue' : 'Tie-in Issue'"></p-button>
+                          <p-button icon="pi pi-image"
+                                  [styleClass]="coverBookId === item.bookId ? 'p-button-rounded p-button-sm cover-select-btn active' : 'p-button-rounded p-button-sm cover-select-btn'"
+                                  (onClick)="setCoverBook(item.bookId)"
+                                  [ariaLabel]="coverBookId === item.bookId ? 'Current Cover' : 'Set as Cover Image'">
+                          </p-button>
+                          <p-button [icon]="isCardSelected(rowIndex, colIndex) ? 'pi pi-times' : 'pi pi-arrows-alt'"
+                                  [styleClass]="isCardSelected(rowIndex, colIndex) ? 'p-button-danger p-button-rounded p-button-sm' : 'p-button-secondary p-button-rounded p-button-sm'"
+                                  (onClick)="pickUpCard(rowIndex, colIndex)"
+                                  [ariaLabel]="isCardSelected(rowIndex, colIndex) ? 'Cancel Pick Up' : 'Pick Up to Move'">
+                          </p-button>
+                          @if (rows.length > 1) {
+                            <p-button icon="pi pi-chevron-up" styleClass="p-button-text p-button-secondary p-button-sm chapter-nav-btn" (onClick)="moveToChapter(rowIndex, colIndex, rowIndex - 1)" [disabled]="rowIndex === 0" ariaLabel="Move to Previous Chapter"></p-button>
+                            <p-button icon="pi pi-chevron-down" styleClass="p-button-text p-button-secondary p-button-sm chapter-nav-btn" (onClick)="moveToChapter(rowIndex, colIndex, rowIndex + 1)" [disabled]="rowIndex === rows.length - 1" ariaLabel="Move to Next Chapter"></p-button>
+                          }
+                        </div>
+                      }
                     </div>
 
                   </div>

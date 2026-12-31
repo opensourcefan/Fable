@@ -746,13 +746,17 @@
 }
 
 .book-card-mobile-preview-backdrop {
-  --mobile-preview-top-inset: 4.75rem;
+  --mobile-preview-top-inset: calc(3.85rem + env(safe-area-inset-top, 0px));
   --mobile-preview-horizontal-padding: 0.45rem;
-  --mobile-preview-top-padding: 0;
-  --mobile-preview-bottom-padding: calc(env(safe-area-inset-bottom, 0px) + 0.18rem);
+  --mobile-preview-top-padding: 0.35rem;
+  --mobile-preview-bottom-padding: calc(env(safe-area-inset-bottom, 0px) + 0.35rem);
   position: fixed;
-  inset: var(--mobile-preview-top-inset) 0 0;
-  z-index: 1200;
+  top: var(--mobile-preview-top-inset);
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: calc(100dvh - var(--mobile-preview-top-inset));
+  z-index: 995;
   background:
     linear-gradient(180deg, rgba(2, 6, 12, 0.84), rgba(2, 6, 12, 0.9)),
     rgba(5, 10, 18, 0.72);
@@ -761,14 +765,21 @@
   align-items: stretch;
   justify-content: center;
   padding: var(--mobile-preview-top-padding) var(--mobile-preview-horizontal-padding) var(--mobile-preview-bottom-padding);
+  box-sizing: border-box;
   overflow: hidden;
   overscroll-behavior: none;
 }
 
+:host-context(body.header-bottom) .book-card-mobile-preview-backdrop {
+  top: env(safe-area-inset-top, 0px);
+  height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  --mobile-preview-bottom-padding: 0.35rem;
+}
+
 .book-card-mobile-preview {
   width: min(100%, 37rem);
-  height: calc(100dvh - var(--mobile-preview-top-inset) - var(--mobile-preview-top-padding) - var(--mobile-preview-bottom-padding));
-  max-height: none;
+  height: 100%;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
@@ -780,6 +791,29 @@
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: pan-x;
+}
+
+.book-card-mobile-preview-close-button {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.65rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(8, 12, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f8fafc;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+
+  i {
+    font-size: 0.95rem;
+  }
 }
 
 .book-card-mobile-preview-cover-shell {

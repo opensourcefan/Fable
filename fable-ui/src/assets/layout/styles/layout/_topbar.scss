@@ -122,6 +122,67 @@ body.layout-phone .layout-topbar {
   }
 }
 
+.mobile-popover-close-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 0.3rem 0.35rem 0.3rem 0.4rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.mobile-popover-close-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary-color);
+}
+
+.sidebar-section-selector-popover {
+  .p-popover-content {
+    max-width: calc(100vw - 1.5rem);
+    max-height: min(70dvh, 460px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .section-selector-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.45rem;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .section-selector-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-color);
+  }
+
+  .section-selector-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-secondary-color);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--ground-background);
+      color: var(--text-color);
+    }
+  }
+}
+
 .mobile-notifications-popover {
   @media (max-width: 767px) {
     position: fixed !important;

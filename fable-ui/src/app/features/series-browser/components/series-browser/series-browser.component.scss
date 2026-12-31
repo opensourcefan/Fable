@@ -195,9 +195,11 @@
 
   .browse-controls {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .search-wrapper {
+    width: 100%;
     max-width: 100%;
   }
 
@@ -214,6 +216,10 @@
   .virtual-scroller {
     padding: 0.5rem 0.5rem 0.5rem 0.5rem;
     height: calc(100dvh - 11rem);
+  }
+
+  :host-context(body.header-bottom) .virtual-scroller {
+    height: calc(100dvh - 11.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 
   .virtual-scroller-wrap.has-alphabet-rail .virtual-scroller {

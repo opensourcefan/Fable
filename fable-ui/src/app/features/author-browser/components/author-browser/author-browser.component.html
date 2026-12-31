@@ -54,12 +54,23 @@
             <i class="pi pi-eye-slash"></i>
           </button>
 
-          <button class="filter-btn" (click)="filterPopover.toggle($event)">
+          <button class="filter-btn" (click)="filterPopover.toggle($event)" aria-label="Filter authors">
             <i class="pi pi-filter"></i>
             @if (activeFilterCount > 0) {
               <span class="filter-badge"></span>
             }
           </button>
+
+          @if (isMobile && (canEditMetadata || canDeleteBook)) {
+            <button
+              type="button"
+              class="filter-btn"
+              [class.active]="mobileSelectMode || selectedCount > 0"
+              (click)="toggleMobileSelectMode()"
+              aria-label="Select authors">
+              <i class="pi pi-check-square"></i>
+            </button>
+          }
 
           @if (!isMobile) {
             <button class="display-settings-btn" (click)="displaySettingsPopover.toggle($event)">
@@ -83,8 +94,14 @@
             </p-popover>
           }
 
-          <p-popover #filterPopover [dismissable]="true">
+          <p-popover #filterPopover [dismissable]="true" appendTo="body">
             <div class="filter-popover-content">
+              <div class="filter-popover-header">
+                <span class="filter-popover-title">{{ t('filters.title') || 'Filters' }}</span>
+                <button type="button" class="filter-popover-close-btn" (click)="filterPopover.hide()" aria-label="Close filters">
+                  <i class="pi pi-times" aria-hidden="true"></i>
+                </button>
+              </div>
               <div class="filter-group">
                 <span class="filter-label">{{ t('filters.matchStatus') }}</span>
                 <p-select
@@ -304,6 +321,7 @@
                       [canQuickMatch]="canEditMetadata"
                       [canDelete]="canDeleteBook"
                       [isCheckboxEnabled]="canEditMetadata || canDeleteBook"
+                      [showCheckboxAlways]="mobileSelectMode || selectedCount > 0"
                       [isSelected]="isAuthorSelected(author.id)"
                       (cardClick)="navigateToAuthor($event)"
                       (viewAuthor)="navigateToAuthor($event)"

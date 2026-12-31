@@ -1061,8 +1061,16 @@ export class AppTopBarComponent implements OnDestroy {
   }
 
   dismissMobileWriteIndicator(): void {
-    this.writeProgress = null;
-    this.metadataFetchProgress = null;
+    if (this.writeProgress?.status === 'COMPLETED' || this.writeProgress?.status === 'FAILED') {
+      this.writeProgress = null;
+    }
+    if (
+      this.metadataFetchProgress?.taskStatus === TaskStatus.COMPLETED
+      || this.metadataFetchProgress?.taskStatus === TaskStatus.FAILED
+      || this.metadataFetchProgress?.taskStatus === TaskStatus.CANCELLED
+    ) {
+      this.metadataFetchProgress = null;
+    }
   }
 
   get metadataFetchIconClass(): string {

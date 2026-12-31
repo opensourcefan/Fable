@@ -763,11 +763,13 @@
   right: -0.4rem;
   background-color: var(--p-green-600, #16a34a);
   color: white;
-  border-radius: 50%;
-  width: 1.2rem;
+  border-radius: 999px;
+  min-width: 1.2rem;
   height: 1.2rem;
-  font-size: 0.75rem;
+  padding: 0 0.25rem;
+  font-size: 0.72rem;
   font-weight: 600;
+  line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;

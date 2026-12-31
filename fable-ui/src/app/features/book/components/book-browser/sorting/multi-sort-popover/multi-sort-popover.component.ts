@@ -119,7 +119,7 @@ export class MultiSortPopoverComponent {
       || !!element.closest('.p-select-overlay');
   }
 
-  private closePopover(): void {
+  closePopover(): void {
     this.popover?.hide();
   }
 

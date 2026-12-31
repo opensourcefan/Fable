@@ -848,7 +848,8 @@ describe('BookCardComponent', () => {
     const template = readFileSync(templatePath, 'utf8');
     const component = createComponent();
 
-    expect(component.inlineMobileMenuBaseZIndex).toBeGreaterThan(1200);
+    expect(component.inlineMobileMenuBaseZIndex).toBeGreaterThan(995);
+    expect(component.inlineMobileMenuBaseZIndex).toBeLessThan(1101);
     expect(template).toMatch(/#mobileReadStatusMenu[\s\S]*?\[baseZIndex\]="inlineMobileMenuBaseZIndex"/);
     expect(template).toMatch(/#mobileMenu[\s\S]*?\[baseZIndex\]="inlineMobileMenuBaseZIndex"/);
   });

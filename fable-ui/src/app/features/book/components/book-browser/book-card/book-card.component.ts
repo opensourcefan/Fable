@@ -17,8 +17,7 @@ import {User, UserService} from '../../../../settings/user-management/user.servi
 import {filter, Subject, Subscription} from 'rxjs';
 import {EmailService} from '../../../../settings/email-v2/email.service';
 import {TieredMenu} from 'primeng/tieredmenu';
-import {Router} from '@angular/router';
-import {RouterLink} from '@angular/router';
+import {NavigationStart, Router, RouterLink} from '@angular/router';
 import {ProgressBar} from 'primeng/progressbar';
 import {take, takeUntil} from 'rxjs/operators';
 import {readStatusLabels} from '../book-filter/book-filter.config';
@@ -52,7 +51,8 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
   private readonly MOBILE_LONG_EDGE_MAX_PX = 1200;
   private readonly VIEWER_SWIPE_THRESHOLD_PX = 48;
   // TieredMenu computes final z-index as baseZIndex + PrimeNG menu z-index.
-  readonly inlineMobileMenuBaseZIndex = 1500;
+  // Keep above the 995 preview backdrop & 997 topbar, below 1101 PrimeNG dialogs.
+  readonly inlineMobileMenuBaseZIndex = 1005;
   private bodyScrollLockState: {
     bodyOverflow: string;
     bodyTouchAction: string;
@@ -62,6 +62,7 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
   private previewPortalHost: HTMLElement | null = null;
   private previewPortalOutlet: DomPortalOutlet | null = null;
   private inlineMobilePreviewBackHandle: MobileBackHandle | null = null;
+  private previewNavSub: Subscription | null = null;
   private readonly mobileBackNavigation = inject(MobileBackNavigationService);
   private readonly mobileUx = inject(MobileUxService);
   private readonly hostEl = inject(ElementRef<HTMLElement>);
@@ -1828,21 +1829,36 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
         this.closeInlineMobilePreview();
       });
     }
+    if (!this.previewNavSub && this.router?.events) {
+      this.previewNavSub = this.router.events
+        .pipe(filter((event): event is NavigationStart => event instanceof NavigationStart))
+        .subscribe(() => {
+          this.closeInlineMobilePreview(false);
+        });
+    }
     this.resetInlineViewerTouch();
     this.lockBackgroundScroll();
     this.attachPreviewPortal();
     this.cdr.markForCheck();
   }
 
-  closeInlineMobilePreview(): void {
+  onInlinePreviewBackdropClick(event: MouseEvent): void {
+    if (event.target === event.currentTarget) {
+      this.closeInlineMobilePreview();
+    }
+  }
+
+  closeInlineMobilePreview(popHistory = true): void {
     if (!this.isInlineMobilePreviewOpen) {
       return;
     }
 
+    this.previewNavSub?.unsubscribe();
+    this.previewNavSub = null;
     this.hideActiveTieredMenu();
     this.inlineMobileViewerBooks = [];
     this.inlineMobileViewerIndex = -1;
-    this.inlineMobilePreviewBackHandle?.release();
+    this.inlineMobilePreviewBackHandle?.release(popHistory);
     this.inlineMobilePreviewBackHandle = null;
     this.resetInlineViewerTouch();
     this.unlockBackgroundScroll();
@@ -2048,7 +2064,16 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
   }
 
   onTouchStart(event: TouchEvent): void {
-    if (!this.isCheckboxEnabled) return;
+    if (this.touchHoldTimer) {
+      clearTimeout(this.touchHoldTimer);
+      this.touchHoldTimer = undefined;
+    }
+    if (!this.isCheckboxEnabled || event.touches.length !== 1) return;
+
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, .p-checkbox, .read-status-indicator, .book-menu-btn, .book-card-action')) {
+      return;
+    }
 
     const touch = event.touches[0];
     this.touchStartX = touch.clientX;
@@ -2056,11 +2081,12 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
     this.touchLongPressTriggered = false;
 
     this.touchHoldTimer = setTimeout(() => {
+      this.touchHoldTimer = undefined;
       this.touchLongPressTriggered = true;
       if (navigator.vibrate) {
         navigator.vibrate(60);
       }
-      
+
       const isSelectionActive = this.bookSelectionService.hasSelection();
       this.checkboxClick.emit({
         index: this.index,
@@ -2072,6 +2098,14 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
   }
 
   onTouchMove(event: TouchEvent): void {
+    if (event.touches.length !== 1) {
+      if (this.touchHoldTimer) {
+        clearTimeout(this.touchHoldTimer);
+        this.touchHoldTimer = undefined;
+      }
+      return;
+    }
+
     const touch = event.touches[0];
     const deltaX = Math.abs(touch.clientX - this.touchStartX);
     const deltaY = Math.abs(touch.clientY - this.touchStartY);
@@ -2079,6 +2113,7 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
     if (deltaX > 10 || deltaY > 10) {
       if (this.touchHoldTimer) {
         clearTimeout(this.touchHoldTimer);
+        this.touchHoldTimer = undefined;
       }
     }
   }
@@ -2086,6 +2121,7 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
   onTouchEnd(event: TouchEvent): void {
     if (this.touchHoldTimer) {
       clearTimeout(this.touchHoldTimer);
+      this.touchHoldTimer = undefined;
     }
     if (this.touchLongPressTriggered) {
       event.preventDefault();
@@ -2107,6 +2143,8 @@ export class BookCardComponent implements OnInit, OnChanges, AfterViewInit, OnDe
 
   ngOnDestroy(): void {
     this.resizeSub?.unsubscribe();
+    this.previewNavSub?.unsubscribe();
+    this.previewNavSub = null;
     this.inlineMobilePreviewBackHandle?.release(false);
     this.inlineMobilePreviewBackHandle = null;
     this.hideActiveTieredMenu();
