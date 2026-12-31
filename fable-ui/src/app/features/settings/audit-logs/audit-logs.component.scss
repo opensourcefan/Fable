@@ -112,6 +112,7 @@
   font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
   font-size: 0.8rem;
   color: var(--p-text-muted-color);
+  white-space: nowrap;
 }
 
 .flag-emoji {
@@ -150,6 +151,6 @@
   }
 
   ::ng-deep .p-datatable-table {
-    min-width: 640px;
+    min-width: 880px;
   }
 }

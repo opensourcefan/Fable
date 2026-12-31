@@ -564,6 +564,7 @@
         </div>
 
         @if (groupMappings.length > 0) {
+          <div class="group-mappings-table-scroll">
           <p-table [value]="groupMappings" [tableStyle]="{'min-width': '100%'}" styleClass="p-datatable-sm">
             <ng-template #header>
               <tr>
@@ -603,6 +604,7 @@
               </tr>
             </ng-template>
           </p-table>
+          </div>
         }
       </div>
     </div>

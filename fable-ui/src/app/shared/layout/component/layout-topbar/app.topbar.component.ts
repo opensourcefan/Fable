@@ -1,7 +1,7 @@
 import {ToolbarConfigService, ToolbarItem} from './toolbar-config.service';
 import {ToolbarEditorComponent} from './toolbar-editor.component';
 import {AppSidebarComponent} from '../layout-sidebar/app.sidebar.component';
-import {Component, ElementRef, NgZone, OnDestroy, ViewChild, inject} from '@angular/core';
+import {Component, ElementRef, NgZone, OnDestroy, QueryList, ViewChild, ViewChildren, inject} from '@angular/core';
 import {MenuItem} from 'primeng/api';
 import {LayoutService} from '../layout-main/service/app.layout.service';
 import {NavigationStart, Router, RouterLink} from '@angular/router';
@@ -592,7 +592,10 @@ export class AppTopBarComponent implements OnDestroy {
     this.mobileSidebarBackHandle = null;
   }
 
+  @ViewChildren(UnifiedNotificationBoxComponent) notificationBoxes?: QueryList<UnifiedNotificationBoxComponent>;
+
   onNotificationPopoverShow(): void {
+    this.notificationBoxes?.forEach(box => box.syncDefaultTabOnOpen());
     this.notificationService.fetchHistoricalNotifications();
     if (this.mobileNotificationBackHandle) {
       return;

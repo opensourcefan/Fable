@@ -1,5 +1,16 @@
 .reading-sessions-container {
   padding: 1rem 0;
+
+  @media (max-width: 768px) {
+    ::ng-deep .p-datatable-table-container {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    ::ng-deep .p-datatable-table {
+      min-width: 660px;
+    }
+  }
 }
 
 .loading-state,

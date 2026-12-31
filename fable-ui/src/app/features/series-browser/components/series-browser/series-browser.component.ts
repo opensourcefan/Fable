@@ -267,8 +267,14 @@ export class SeriesBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     });
   }
 
+  @ViewChild('displaySettingsPopover') displaySettingsPopover?: Popover;
+
   ngAfterViewInit(): void {
     this.updateVirtualGridDomBindings();
+  }
+
+  onRouteDetached(): void {
+    this.displaySettingsPopover?.hide();
   }
 
   ngOnDestroy(): void {

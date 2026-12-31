@@ -362,8 +362,16 @@ export class AuthorBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     this.setupScrollPositionTracking();
   }
 
+  @ViewChild('displaySettingsPopover') displaySettingsPopover?: Popover;
+  @ViewChild('filterPopover') filterPopover?: Popover;
+
   ngAfterViewInit(): void {
     this.updateVirtualGridDomBindings();
+  }
+
+  onRouteDetached(): void {
+    this.displaySettingsPopover?.hide();
+    this.filterPopover?.hide();
   }
 
   ngOnDestroy(): void {

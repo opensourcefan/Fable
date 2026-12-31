@@ -1,5 +1,5 @@
 <div class="metadata-progress-box" *transloco="let t; prefix: 'layout.topbar'">
-  <p-tabs value="0" styleClass="notification-tabs">
+  <p-tabs [(value)]="activeTab" styleClass="notification-tabs">
     <p-tablist>
       <p-tab value="0">{{ t('bellTasksTab') }}</p-tab>
       <p-tab value="1">
