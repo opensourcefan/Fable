@@ -34,11 +34,13 @@ export class AudiobookSessionService {
   }
 
   private setupBrowserLifecycleListeners(): void {
-    window.addEventListener('beforeunload', () => {
+    const flushOnUnload = () => {
       if (this.currentSession) {
         this.endSessionSync();
       }
-    });
+    };
+    window.addEventListener('beforeunload', flushOnUnload);
+    window.addEventListener('pagehide', flushOnUnload);
 
     // Note: We intentionally do NOT pause on visibility change
     // Audiobooks play in the background

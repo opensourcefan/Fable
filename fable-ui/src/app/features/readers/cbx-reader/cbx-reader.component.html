@@ -1,6 +1,8 @@
 <div class="comic-reader-container" tabindex="0"
   [class.rtl-reading]="readingDirection === CbxReadingDirection.RTL"
   [class.fullscreen-mode]="isFullscreen"
+  [class.mobile-interaction]="isMobileViewport"
+  [class.chrome-visible]="isHeaderFooterPinned || isHeaderVisible || isFooterVisible"
   [class.has-mobile-slider]="showMobileJoystick"
   [class.slideshow-active]="isSlideshowActive">
   <app-cbx-header

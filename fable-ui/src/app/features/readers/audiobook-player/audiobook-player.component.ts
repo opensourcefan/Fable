@@ -1,6 +1,6 @@
-import {Component, DoCheck, ElementRef, inject, OnDestroy, OnInit, ViewChild} from '@angular/core';
+import {Component, DoCheck, ElementRef, inject, NgZone, OnDestroy, OnInit, ViewChild} from '@angular/core';
 import {CommonModule, Location} from '@angular/common';
-import {ActivatedRoute} from '@angular/router';
+import {ActivatedRoute, Router} from '@angular/router';
 import {FormsModule} from '@angular/forms';
 import {Subject} from 'rxjs';
 import {takeUntil} from 'rxjs/operators';
@@ -29,7 +29,7 @@ import {BookmarkTitleDialogComponent} from '../../../shared/components/bookmark-
 import {GhostClickGuard, shouldDismissOverlay} from '../../../shared/util/overlay-dismiss.util';
 import {sortBookmarksChronological} from '../../../shared/util/sort-bookmarks.util';
 
-type AudiobookMobileSurface = 'sidebar';
+type AudiobookMobileSurface = 'sidebar' | 'sleepTimerMenu';
 type AudiobookSidebarTab = 'tracks' | 'bookmarks';
 
 @Component({
@@ -52,6 +52,7 @@ type AudiobookSidebarTab = 'tracks' | 'bookmarks';
 })
 export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   @ViewChild('audioElement') audioElement!: ElementRef<HTMLAudioElement>;
+  @ViewChild('sleepTimerMenu') sleepTimerMenu?: Menu;
 
   private destroy$ = new Subject<void>();
   private audiobookService = inject(AudiobookService);
@@ -59,7 +60,9 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   private bookMarkService = inject(BookMarkService);
   private authService = inject(AuthService);
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private location = inject(Location);
+  private ngZone = inject(NgZone);
   private messageService = inject(MessageService);
   private failureNotifications = inject(FailureNotificationService);
   private audiobookSessionService = inject(AudiobookSessionService);
@@ -109,6 +112,8 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
   sleepTimerActive = false;
   sleepTimerRemaining = 0;
   sleepTimerEndOfChapter = false;
+  sleepTimerMenuOpen = false;
+  private sleepTimerEndAtMs: number | null = null;
   private sleepTimerInterval?: ReturnType<typeof setInterval>;
   private originalVolume = 1;
 
@@ -191,6 +196,18 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     this.syncMobileBackSurface('sidebar', this.showSidebar, () => {
       this.closeSidebar();
     });
+    this.syncMobileBackSurface('sleepTimerMenu', this.sleepTimerMenuOpen, () => {
+      this.sleepTimerMenu?.hide();
+      this.sleepTimerMenuOpen = false;
+    });
+  }
+
+  onSleepTimerMenuShow(): void {
+    this.sleepTimerMenuOpen = true;
+  }
+
+  onSleepTimerMenuHide(): void {
+    this.sleepTimerMenuOpen = false;
   }
 
   private syncMobileBackSurface(surface: AudiobookMobileSurface, isOpen: boolean, close: () => void): void {
@@ -429,6 +446,41 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     }
   }
 
+  onAudioPlay(): void {
+    if (this.isPlaying) {
+      return;
+    }
+    this.isPlaying = true;
+    this.progressLoaded = true;
+    this.progressDirty = true;
+    this.startProgressSaveInterval();
+    this.updateMediaSessionPlaybackState();
+    const posMs = Math.round(this.currentTime * 1000);
+    if (this.audiobookSessionService.isSessionActive()) {
+      this.audiobookSessionService.resumeSession(posMs);
+    } else if (this.bookId) {
+      this.audiobookSessionService.startSession(
+        this.bookId,
+        posMs,
+        this.playbackRate,
+        this.audiobookInfo?.bookFileId,
+        this.audiobookInfo?.folderBased ? this.currentTrackIndex : undefined
+      );
+    }
+  }
+
+  onAudioPause(): void {
+    const audio = this.audioElement?.nativeElement;
+    if (audio?.ended || !this.isPlaying) {
+      return;
+    }
+    this.isPlaying = false;
+    this.stopProgressSaveInterval();
+    this.saveProgress();
+    this.updateMediaSessionPlaybackState();
+    this.audiobookSessionService.pauseSession(Math.round(this.currentTime * 1000));
+  }
+
   onTimeUpdate(): void {
     const audio = this.audioElement?.nativeElement;
     if (audio) {
@@ -454,6 +506,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
         this.updateMediaSessionMetadata();
       }
 
+      this.evaluateSleepTimer();
       this.checkSleepTimerEndOfChapter();
     }
   }
@@ -504,27 +557,44 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     this.updateMediaSessionMetadata();
 
     navigator.mediaSession.setActionHandler('play', () => {
-      if (!this.isPlaying) this.togglePlay();
+      this.ngZone.run(() => {
+        if (!this.isPlaying) this.togglePlay();
+      });
     });
     navigator.mediaSession.setActionHandler('pause', () => {
-      if (this.isPlaying) this.togglePlay();
+      this.ngZone.run(() => {
+        if (this.isPlaying) this.togglePlay();
+      });
     });
-    navigator.mediaSession.setActionHandler('seekbackward', () => this.seekRelative(-30));
-    navigator.mediaSession.setActionHandler('seekforward', () => this.seekRelative(30));
+    navigator.mediaSession.setActionHandler('seekbackward', () => {
+      this.ngZone.run(() => this.seekRelative(-30));
+    });
+    navigator.mediaSession.setActionHandler('seekforward', () => {
+      this.ngZone.run(() => this.seekRelative(30));
+    });
     navigator.mediaSession.setActionHandler('previoustrack', () => {
-      if (this.audiobookInfo.folderBased) { this.previousTrack(); } else { this.previousChapter(); }
+      this.ngZone.run(() => {
+        if (this.audiobookInfo.folderBased) { this.previousTrack(); } else { this.previousChapter(); }
+      });
     });
     navigator.mediaSession.setActionHandler('nexttrack', () => {
-      if (this.audiobookInfo.folderBased) { this.nextTrack(); } else { this.nextChapter(); }
+      this.ngZone.run(() => {
+        if (this.audiobookInfo.folderBased) { this.nextTrack(); } else { this.nextChapter(); }
+      });
     });
     navigator.mediaSession.setActionHandler('seekto', (details) => {
-      if (details.seekTime !== undefined) {
-        const audio = this.audioElement?.nativeElement;
-        if (audio) {
-          audio.currentTime = details.seekTime;
-          this.currentTime = details.seekTime;
+      this.ngZone.run(() => {
+        if (details.seekTime !== undefined) {
+          const audio = this.audioElement?.nativeElement;
+          if (audio) {
+            audio.currentTime = details.seekTime;
+            this.currentTime = details.seekTime;
+            this.progressLoaded = true;
+            this.progressDirty = true;
+            this.updateMediaSessionPositionState();
+          }
         }
-      }
+      });
     });
   }
 
@@ -781,6 +851,9 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     const audio = this.audioElement?.nativeElement;
     if (!audio) return;
 
+    this.progressLoaded = true;
+    this.progressDirty = true;
+
     // Initialize audio if not yet done
     if (!this.audioInitialized) {
       this.audioLoading = true;
@@ -788,11 +861,10 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       audio.src = this.audioSrc;
       audio.load();
 
-      const seekAndPlay = () => {
-        audio.removeEventListener('canplay', seekAndPlay);
-        audio.currentTime = chapter.startTimeMs / 1000;
+      this.playWhenAudioCanPlay((el) => {
+        el.currentTime = chapter.startTimeMs / 1000;
         this.currentTime = chapter.startTimeMs / 1000;
-        audio.play();
+        this.safePlay(el);
         this.isPlaying = true;
         this.startProgressSaveInterval();
         this.updateMediaSessionMetadata();
@@ -805,8 +877,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
             this.audiobookInfo?.bookFileId
           );
         }
-      };
-      audio.addEventListener('canplay', seekAndPlay);
+      });
       this.closeSidebar();
       return;
     }
@@ -816,7 +887,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     this.closeSidebar();
     this.updateMediaSessionMetadata();
     if (!this.isPlaying) {
-      audio.play();
+      this.safePlay(audio);
       this.isPlaying = true;
       this.startProgressSaveInterval();
       this.updateMediaSessionPlaybackState();
@@ -1021,7 +1092,11 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       this.audiobookSessionService.endSession(Math.round(this.currentTime * 1000));
     }
     this.writeProgressService.complete(this.t.translate('book.browser.toast.readingProgressUpdated'));
-    this.location.back();
+    if (window.history.length <= 2) {
+      this.router.navigate(['/dashboard']);
+    } else {
+      this.location.back();
+    }
   }
 
   getVolumeIcon(): string {
@@ -1036,6 +1111,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
 
   setSleepTimer(minutes: number): void {
     this.cancelSleepTimer();
+    this.sleepTimerEndAtMs = Date.now() + minutes * 60_000;
     this.sleepTimerRemaining = minutes * 60;
     this.sleepTimerActive = true;
     this.sleepTimerEndOfChapter = false;
@@ -1043,19 +1119,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     this.updateSleepTimerMenuVisibility();
 
     this.sleepTimerInterval = setInterval(() => {
-      this.sleepTimerRemaining--;
-
-      if (this.sleepTimerRemaining <= 30 && this.sleepTimerRemaining > 0) {
-        const fadeRatio = this.sleepTimerRemaining / 30;
-        const audio = this.audioElement?.nativeElement;
-        if (audio) {
-          audio.volume = this.originalVolume * fadeRatio;
-        }
-      }
-
-      if (this.sleepTimerRemaining <= 0) {
-        this.triggerSleepTimerStop();
-      }
+      this.evaluateSleepTimer();
     }, 1000);
 
     this.messageService.add({
@@ -1065,8 +1129,30 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     });
   }
 
+  private evaluateSleepTimer(): void {
+    if (!this.sleepTimerActive || this.sleepTimerEndOfChapter || this.sleepTimerEndAtMs == null) {
+      return;
+    }
+
+    const remainingSeconds = Math.max(0, Math.ceil((this.sleepTimerEndAtMs - Date.now()) / 1000));
+    this.sleepTimerRemaining = remainingSeconds;
+
+    if (remainingSeconds <= 30 && remainingSeconds > 0) {
+      const fadeRatio = remainingSeconds / 30;
+      const audio = this.audioElement?.nativeElement;
+      if (audio) {
+        audio.volume = this.originalVolume * fadeRatio;
+      }
+    }
+
+    if (remainingSeconds <= 0) {
+      this.triggerSleepTimerStop();
+    }
+  }
+
   setSleepTimerEndOfChapter(): void {
     this.cancelSleepTimer();
+    this.sleepTimerEndAtMs = null;
     this.sleepTimerActive = true;
     this.sleepTimerEndOfChapter = true;
     this.sleepTimerRemaining = 0;
@@ -1094,6 +1180,7 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       }
     }
 
+    this.sleepTimerEndAtMs = null;
     this.sleepTimerActive = false;
     this.sleepTimerRemaining = 0;
     this.sleepTimerEndOfChapter = false;
@@ -1219,6 +1306,26 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
     if (!audio) return;
 
     const targetPosition = (bookmark.positionMs || 0) / 1000;
+    const positionMs = bookmark.positionMs || 0;
+    this.progressLoaded = true;
+    this.progressDirty = true;
+
+    const startOrResumeBookmarkPlayback = (el: HTMLAudioElement) => {
+      this.safePlay(el);
+      this.isPlaying = true;
+      this.startProgressSaveInterval();
+      this.updateMediaSessionMetadata();
+      this.updateMediaSessionPlaybackState();
+      if (this.audiobookSessionService.isSessionActive()) {
+        this.audiobookSessionService.resumeSession(positionMs);
+      } else {
+        this.audiobookSessionService.startSession(
+          this.bookId, positionMs, this.playbackRate,
+          this.audiobookInfo?.bookFileId,
+          this.audiobookInfo?.folderBased ? bookmark.trackIndex : undefined
+        );
+      }
+    };
 
     // Initialize audio if not yet done
     if (!this.audioInitialized) {
@@ -1232,60 +1339,40 @@ export class AudiobookPlayerComponent implements OnInit, OnDestroy, DoCheck {
       audio.src = this.audioSrc;
       audio.load();
 
-      const seekAndPlay = () => {
-        audio.removeEventListener('canplay', seekAndPlay);
-        audio.currentTime = targetPosition;
+      this.playWhenAudioCanPlay((el) => {
+        el.currentTime = targetPosition;
         this.currentTime = targetPosition;
-        audio.play();
-        this.isPlaying = true;
-        this.startProgressSaveInterval();
-        const positionMs = bookmark.positionMs || 0;
-        if (this.audiobookSessionService.isSessionActive()) {
-          this.audiobookSessionService.resumeSession(positionMs);
-        } else {
-          this.audiobookSessionService.startSession(
-            this.bookId, positionMs, this.playbackRate,
-            this.audiobookInfo?.bookFileId,
-            this.audiobookInfo?.folderBased ? bookmark.trackIndex : undefined
-          );
-        }
-      };
-      audio.addEventListener('canplay', seekAndPlay);
+        startOrResumeBookmarkPlayback(el);
+      });
       this.closeSidebar();
       return;
     }
 
-    if (this.audiobookInfo.folderBased && bookmark.trackIndex !== undefined && bookmark.trackIndex !== null) {
-      if (bookmark.trackIndex !== this.currentTrackIndex) {
-        this.loadTrack(bookmark.trackIndex);
-        this.savedPosition = targetPosition;
-      } else {
-        audio.currentTime = targetPosition;
+    const switchingTrack =
+      this.audiobookInfo.folderBased
+      && bookmark.trackIndex !== undefined
+      && bookmark.trackIndex !== null
+      && bookmark.trackIndex !== this.currentTrackIndex;
+
+    if (switchingTrack) {
+      this.loadTrack(bookmark.trackIndex!);
+      this.savedPosition = targetPosition;
+      this.closeSidebar();
+      this.playWhenAudioCanPlay((el) => {
+        el.currentTime = targetPosition;
         this.currentTime = targetPosition;
-      }
-    } else {
-      audio.currentTime = targetPosition;
-      this.currentTime = targetPosition;
+        this.savedPosition = 0;
+        startOrResumeBookmarkPlayback(el);
+      });
+      return;
     }
 
+    audio.currentTime = targetPosition;
+    this.currentTime = targetPosition;
     this.closeSidebar();
 
     if (!this.isPlaying) {
-      setTimeout(() => {
-        this.audioElement?.nativeElement?.play();
-        this.isPlaying = true;
-        this.startProgressSaveInterval();
-        const positionMs = bookmark.positionMs || 0;
-        if (this.audiobookSessionService.isSessionActive()) {
-          this.audiobookSessionService.resumeSession(positionMs);
-        } else {
-          this.audiobookSessionService.startSession(
-            this.bookId, positionMs, this.playbackRate,
-            this.audiobookInfo?.bookFileId,
-            this.audiobookInfo?.folderBased ? bookmark.trackIndex : undefined
-          );
-        }
-      }, 100);
+      startOrResumeBookmarkPlayback(audio);
     }
   }
 

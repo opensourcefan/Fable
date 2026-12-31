@@ -1,6 +1,6 @@
 .comic-reader-container {
-  --cbx-header-height: 38px;
-  --cbx-footer-height: 52px;
+  --cbx-header-height: calc(38px + env(safe-area-inset-top, 0px));
+  --cbx-footer-height: calc(52px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -192,7 +192,7 @@
       }
     }
 
-    &:not(.two-page-view):not(.infinite-scroll) {
+    &:not(.two-page-view):not(.infinite-scroll):not(.long-strip) {
       flex-direction: column;
       align-items: stretch;
 
@@ -202,6 +202,7 @@
         justify-content: center;
         align-items: center;
         min-height: 0;
+        touch-action: none;
       }
 
       .end-of-comic-action {
@@ -678,9 +679,11 @@
 
     // Long Strip / Webtoon mode - no gaps between pages
     &.long-strip {
+      flex-direction: column;
+      justify-content: flex-start !important;
+      align-items: center !important;
       overflow-y: auto;
       overflow-x: hidden;
-      align-items: flex-start;
       touch-action: pan-y;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
@@ -832,12 +835,12 @@
 
   .mobile-zoom-slider {
     position: absolute;
-    bottom: env(safe-area-inset-bottom, 0);
+    bottom: 0;
     left: 0;
     right: 0;
-    height: 36px;
-    padding: 4px 24px;
-    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0));
+    height: calc(36px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 24px calc(4px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
     gap: 16px;
     background: rgba(20, 20, 20, 0.22);
     z-index: 1001;
@@ -886,20 +889,32 @@
       }
     }
   }
+  &.mobile-interaction:not(.chrome-visible),
+  &.fullscreen-mode:not(.chrome-visible) {
+    .image-container {
+      top: 0;
+      bottom: 0;
+    }
+  }
 }
 
 @media (max-width: 768px) {
   .comic-reader-container {
-    --cbx-footer-height: 48px;
+    --cbx-footer-height: calc(48px + env(safe-area-inset-bottom, 0px));
 
     .slideshow-progress.above-footer {
-      bottom: 48px;
+      bottom: calc(48px + env(safe-area-inset-bottom, 0px));
     }
 
     .image-container {
       padding: 0;
       align-items: center;
       justify-content: center;
+
+      &.long-strip {
+        align-items: center;
+        justify-content: flex-start;
+      }
 
       &.fit-height {
         .pages-wrapper,

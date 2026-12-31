@@ -1,6 +1,7 @@
 import {inject, Injectable} from '@angular/core';
 import {Subject} from 'rxjs';
 import {ReaderAnnotationService} from '../features/annotations/annotation-renderer.service';
+import {ReaderStateService} from '../state/reader-state.service';
 
 export interface ViewEvent {
   type: 'load' | 'relocate' | 'error' | 'middle-single-tap' | 'draw-annotation' | 'show-annotation' | 'text-selected' | 'toggle-fullscreen' | 'toggle-shortcuts-help' | 'escape-pressed' | 'go-first-section' | 'go-last-section' | 'toggle-toc' | 'toggle-search' | 'toggle-notes';
@@ -33,6 +34,7 @@ export class ReaderEventService {
   private readonly SWIPE_THRESHOLD_PX = 50;
 
   private annotationService = inject(ReaderAnnotationService);
+  private readerStateService = inject(ReaderStateService, {optional: true});
 
   private view: FoliateView | null = null;
   private viewCallbacks: ViewCallbacks | null = null;
@@ -46,6 +48,8 @@ export class ReaderEventService {
   private touchStartX = 0;
   private touchStartY = 0;
   private isTextSelectionInProgress = false;
+  private isMultiTouchGesture = false;
+  private isInteractiveTouch = false;
   private touchStartTime = 0;
   private selectionChangeTimeout: ReturnType<typeof setTimeout> | null = null;
   private lastTouchTime = 0;
@@ -227,6 +231,10 @@ export class ReaderEventService {
         return;
       }
 
+      if (this.isInteractiveTarget(event.target)) {
+        return;
+      }
+
       const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null;
       if (!iframe) return;
 
@@ -256,6 +264,10 @@ export class ReaderEventService {
     doc.addEventListener('touchend', (event: TouchEvent) => {
       this.handleTouchEnd(event, doc);
     }, {passive: false});
+
+    doc.addEventListener('touchcancel', () => {
+      this.handleTouchCancel();
+    }, {passive: true});
 
     doc.addEventListener('selectionchange', () => {
       this.handleSelectionChange(doc);
@@ -301,8 +313,43 @@ export class ReaderEventService {
     doc.head.appendChild(style);
   }
 
+  private isInteractiveTarget(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    if (!el || typeof el.closest !== 'function') {
+      return false;
+    }
+    return Boolean(el.closest('a, button, input, select, textarea, label, [role="button"], [role="link"]'));
+  }
+
+  private clearLongHoldTimeout(): void {
+    if (this.longHoldTimeout) {
+      clearTimeout(this.longHoldTimeout);
+      this.longHoldTimeout = null;
+    }
+  }
+
+  private handleTouchCancel(): void {
+    this.clearLongHoldTimeout();
+    this.isTextSelectionInProgress = false;
+    this.isMultiTouchGesture = false;
+    this.isInteractiveTouch = false;
+    this.wasLongHold = false;
+  }
+
   private handleTouchStart(event: TouchEvent, _doc: Document): void {
-    if (event.touches.length !== 1) return;
+    this.wasLongHold = false;
+    this.clearLongHoldTimeout();
+
+    if (event.touches.length !== 1) {
+      this.isMultiTouchGesture = true;
+      return;
+    }
+
+    this.isMultiTouchGesture = false;
+    this.isInteractiveTouch = this.isInteractiveTarget(event.target);
+    if (this.isInteractiveTouch) {
+      return;
+    }
 
     const touch = event.touches[0];
     this.touchStartX = touch.clientX;
@@ -311,16 +358,27 @@ export class ReaderEventService {
     this.isTextSelectionInProgress = false;
 
     this.longHoldTimeout = setTimeout(() => {
+      this.wasLongHold = true;
       this.longHoldTimeout = null;
     }, this.LONG_HOLD_THRESHOLD_MS);
   }
 
   private handleTouchMove(event: TouchEvent, doc: Document): void {
-    if (event.touches.length !== 1) return;
+    if (event.touches.length !== 1 || this.isMultiTouchGesture || this.isInteractiveTouch) {
+      if (event.touches.length > 1) {
+        this.isMultiTouchGesture = true;
+        this.clearLongHoldTimeout();
+      }
+      return;
+    }
 
     const touch = event.touches[0];
     const deltaX = Math.abs(touch.clientX - this.touchStartX);
     const deltaY = Math.abs(touch.clientY - this.touchStartY);
+
+    if (deltaX > 10 || deltaY > 10) {
+      this.clearLongHoldTimeout();
+    }
 
     const selection = doc.defaultView?.getSelection();
     if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
@@ -335,9 +393,19 @@ export class ReaderEventService {
   }
 
   private handleTouchEnd(event: TouchEvent, doc: Document): void {
+    this.clearLongHoldTimeout();
     const touchEndTime = Date.now();
     const touchDuration = touchEndTime - this.touchStartTime;
     this.lastTouchTime = touchEndTime;
+
+    if (this.isMultiTouchGesture || this.isInteractiveTouch) {
+      if (event.touches.length === 0) {
+        this.isMultiTouchGesture = false;
+        this.isInteractiveTouch = false;
+        this.isTextSelectionInProgress = false;
+      }
+      return;
+    }
 
     const selection = doc.defaultView?.getSelection();
     const hasSelection = selection && !selection.isCollapsed && selection.rangeCount > 0;
@@ -357,7 +425,8 @@ export class ReaderEventService {
       const deltaX = touch.clientX - this.touchStartX;
       const deltaY = Math.abs(touch.clientY - this.touchStartY);
 
-      if (Math.abs(deltaX) >= this.SWIPE_THRESHOLD_PX && Math.abs(deltaX) > deltaY) {
+      const isScrolledFlow = this.readerStateService?.currentState.flow === 'scrolled';
+      if (!isScrolledFlow && Math.abs(deltaX) >= this.SWIPE_THRESHOLD_PX && Math.abs(deltaX) > deltaY * 1.2) {
         if (this.isNavigating) return;
 
         this.isNavigating = true;
@@ -370,7 +439,7 @@ export class ReaderEventService {
         return;
       }
 
-      if (touchDuration < this.LONG_HOLD_THRESHOLD_MS && Math.abs(deltaX) < 10 && deltaY < 10) {
+      if (!this.wasLongHold && touchDuration < this.LONG_HOLD_THRESHOLD_MS && Math.abs(deltaX) < 10 && deltaY < 10 && !this.isInteractiveTarget(event.target)) {
         const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null;
         if (!iframe) return;
 

@@ -3,8 +3,8 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 36px;
-  padding: 0 10px;
+  height: calc(36px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) calc(10px + env(safe-area-inset-right, 0px)) 0 calc(10px + env(safe-area-inset-left, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -21,7 +21,7 @@
   &.visible {
     opacity: 1;
     pointer-events: auto;
-    transform: translateY(0);
+    transform: none;
   }
 
   .header-left,
@@ -128,7 +128,7 @@
 
 @media (max-width: 768px) {
   .reader-header {
-    padding: 0 2px;
+    padding: env(safe-area-inset-top, 0px) calc(2px + env(safe-area-inset-right, 0px)) 0 calc(2px + env(safe-area-inset-left, 0px));
 
     .icon-btn {
       padding: 10px;

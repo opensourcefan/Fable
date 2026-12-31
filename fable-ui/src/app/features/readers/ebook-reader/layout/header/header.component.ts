@@ -39,7 +39,12 @@ export class ReaderHeaderComponent implements OnInit, OnDestroy, DoCheck {
   ngOnInit(): void {
     this.headerService.forceVisible$
       .pipe(takeUntil(this.destroy$))
-      .subscribe(visible => this.isVisible = visible);
+      .subscribe(visible => {
+        this.isVisible = visible;
+        if (!visible) {
+          this.overflowOpen = false;
+        }
+      });
 
     this.headerService.isCurrentCfiBookmarked$
       .pipe(takeUntil(this.destroy$))

@@ -10,6 +10,8 @@
     <audio
       #audioElement
       (loadedmetadata)="onAudioLoaded()"
+      (play)="onAudioPlay()"
+      (pause)="onAudioPause()"
       (timeupdate)="onTimeUpdate()"
       (progress)="onProgress()"
       (ended)="onAudioEnded()"
@@ -262,6 +264,8 @@
           [model]="sleepTimerOptions"
           [popup]="true"
           appendTo="body"
+          (onShow)="onSleepTimerMenuShow()"
+          (onHide)="onSleepTimerMenuHide()"
         />
       </div>
 
@@ -294,6 +298,7 @@
         class="reader-sidebar-overlay"
         tabindex="0"
         (keydown.enter)="closeSidebar()"
+        (keydown.escape)="closeSidebar()"
         (pointerdown)="onSidebarOverlayDismiss($event)"
         (click)="onSidebarOverlayDismiss($event)"
         [class.closing]="sidebarClosing">

@@ -34,6 +34,9 @@
 @if (showLocationPopover) {
   <div class="location-popover">
     <div class="popover-content">
+      <button type="button" class="popover-close-btn" (click)="closeLocationPopover()" aria-label="Close">
+        <app-reader-icon name="close" [size]="16"></app-reader-icon>
+      </button>
       <div class="time-info">
         <div class="time-section">
           <span class="label">{{ t('timeLeftInSection') }}</span>
@@ -84,9 +87,6 @@
         </button>
         <button class="nav-btn" [title]="t('previousSection')" (click)="onPreviousSection()">
           <app-reader-icon name="chevron-left" [size]="20"></app-reader-icon>
-        </button>
-        <button class="nav-btn" [title]="t('jumpTo')">
-          <app-reader-icon name="dots-vertical" [size]="20"></app-reader-icon>
         </button>
         <button class="nav-btn" [title]="t('nextSection')" (click)="onNextSection()">
           <app-reader-icon name="chevron-right" [size]="20"></app-reader-icon>

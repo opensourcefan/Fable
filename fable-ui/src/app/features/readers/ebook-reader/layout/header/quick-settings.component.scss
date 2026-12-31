@@ -26,7 +26,7 @@ $transition-normal: 200ms ease;
 
 .quick-settings-panel {
   position: absolute;
-  top: 52px;
+  top: calc(52px + env(safe-area-inset-top, 0px));
   right: 60px;
   width: 280px;
   background: $panel-bg;
@@ -36,6 +36,40 @@ $transition-normal: 200ms ease;
   animation: slideDown 200ms cubic-bezier(0.4, 0, 0.2, 1);
   overflow: visible;
   cursor: default;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid $border-color;
+}
+
+.panel-title {
+  color: $text-primary;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.close-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: $text-secondary;
+  cursor: pointer;
+  transition: background $transition-fast, color $transition-fast;
+
+  &:hover {
+    background: $hover-bg;
+    color: $text-primary;
+  }
 }
 
 @keyframes slideDown {
@@ -236,5 +270,26 @@ $transition-normal: 200ms ease;
 
   &:active {
     transform: scale(0.98);
+  }
+}
+
+@media (max-width: 768px) {
+  .quick-settings-panel {
+    top: calc(52px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 68px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+  }
+
+  .pointer {
+    display: none;
+  }
+
+  .stepper button {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
   }
 }

@@ -1,7 +1,8 @@
-import {Component, EventEmitter, HostListener, inject, Input, Output} from '@angular/core';
+import {Component, EventEmitter, HostListener, inject, Input, OnDestroy, Output} from '@angular/core';
 import {TranslocoDirective} from '@jsverse/transloco';
 import {ReaderViewManagerService} from '../../core/view-manager.service';
 import {ReaderIconComponent} from '../../shared/icon.component';
+import {MobileBackHandle, MobileBackNavigationService} from '../../../../../shared/service/mobile-back-navigation.service';
 
 @Component({
   selector: 'app-reader-navbar',
@@ -10,9 +11,18 @@ import {ReaderIconComponent} from '../../shared/icon.component';
   templateUrl: './footer.component.html',
   styleUrls: ['./footer.component.scss']
 })
-export class ReaderNavbarComponent {
+export class ReaderNavbarComponent implements OnDestroy {
   @Input() progressData: FoliateRelocateDetail | null = null;
-  @Input() forceVisible = false;
+  @Input() set forceVisible(value: boolean) {
+    this._forceVisible = value;
+    if (!value && this.showLocationPopover) {
+      this.closeLocationPopover();
+    }
+  }
+  get forceVisible(): boolean {
+    return this._forceVisible;
+  }
+  private _forceVisible = false;
   @Input() set sectionFractions(value: number[]) {
     this._sectionFractions = value.filter(f => f > 0.001 && f < 0.999);
   }
@@ -24,28 +34,58 @@ export class ReaderNavbarComponent {
   @Output() progressChange = new EventEmitter<number>();
 
   private managerService = inject(ReaderViewManagerService);
+  private mobileBackNavigation = inject(MobileBackNavigationService);
+  private popoverBackHandle: MobileBackHandle | null = null;
+  private blurCloseTimeout: ReturnType<typeof setTimeout> | null = null;
   showLocationPopover = false;
+
+  ngOnDestroy(): void {
+    if (this.blurCloseTimeout) {
+      clearTimeout(this.blurCloseTimeout);
+      this.blurCloseTimeout = null;
+    }
+    this.popoverBackHandle?.release(false);
+    this.popoverBackHandle = null;
+  }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent) {
     const target = event.target as HTMLElement;
     const clickedInside = target.closest('.location-popover') || target.closest('.location-btn');
     if (!clickedInside && this.showLocationPopover) {
-      this.showLocationPopover = false;
+      this.closeLocationPopover();
     }
   }
 
   @HostListener('window:blur')
   onWindowBlur() {
-    setTimeout(() => {
+    if (this.blurCloseTimeout) {
+      clearTimeout(this.blurCloseTimeout);
+    }
+    this.blurCloseTimeout = setTimeout(() => {
+      this.blurCloseTimeout = null;
       if (this.showLocationPopover) {
-        this.showLocationPopover = false;
+        this.closeLocationPopover();
       }
     }, 200);
   }
 
   toggleLocationPopover() {
-    this.showLocationPopover = !this.showLocationPopover;
+    if (this.showLocationPopover) {
+      this.closeLocationPopover();
+    } else {
+      this.showLocationPopover = true;
+      this.popoverBackHandle?.release(false);
+      this.popoverBackHandle = this.mobileBackNavigation.register(() => {
+        this.closeLocationPopover();
+      });
+    }
+  }
+
+  closeLocationPopover(): void {
+    this.showLocationPopover = false;
+    this.popoverBackHandle?.release();
+    this.popoverBackHandle = null;
   }
 
   get currentFraction(): number {

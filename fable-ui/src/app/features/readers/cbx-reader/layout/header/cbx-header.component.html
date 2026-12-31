@@ -113,6 +113,10 @@
             <app-reader-icon name="book" [size]="18" />
             <span>{{ state.isPanelModeEnabled ? ('readerCbx.header.disablePanelModeLabel' | transloco) : ('readerCbx.header.enablePanelModeLabel' | transloco) }}</span>
           </button>
+          <button class="overflow-item" (click)="onToggleMagnifier(); overflowOpen = false" [class.active]="state.isMagnifierActive">
+            <app-reader-icon name="magnifier" [size]="18" />
+            <span>{{ state.isMagnifierActive ? ('readerCbx.header.disableMagnifier' | transloco) : ('readerCbx.header.enableMagnifier' | transloco) }}</span>
+          </button>
           <button class="overflow-item" (click)="onToggleSlideshow(); overflowOpen = false" [class.active]="state.isSlideshowActive">
             <app-reader-icon [name]="state.isSlideshowActive ? 'pause' : 'play'" [size]="18" />
             <span>{{ state.isSlideshowActive ? ('readerCbx.header.stopSlideshowLabel' | transloco) : ('readerCbx.header.startSlideshowLabel' | transloco) }}</span>
@@ -162,8 +166,8 @@
             <div class="joystick-row">
               <span class="joystick-row-label">{{ 'readerCbx.quickSettings.joystickPosition' | transloco }}</span>
               <div class="joystick-chip-group">
-                <button class="joystick-chip" [class.active]="joystickPositionLocked" (click)="onToggleJoystickPositionLock()">{{ 'readerCbx.quickSettings.locked' | transloco }}</button>
-                <button class="joystick-chip" [class.active]="!joystickPositionLocked" (click)="onToggleJoystickPositionLock()">{{ 'readerCbx.quickSettings.unlocked' | transloco }}</button>
+                <button class="joystick-chip" [class.active]="joystickPositionLocked" (click)="onJoystickPositionLockedSelect(true)">{{ 'readerCbx.quickSettings.locked' | transloco }}</button>
+                <button class="joystick-chip" [class.active]="!joystickPositionLocked" (click)="onJoystickPositionLockedSelect(false)">{{ 'readerCbx.quickSettings.unlocked' | transloco }}</button>
               </div>
             </div>
 

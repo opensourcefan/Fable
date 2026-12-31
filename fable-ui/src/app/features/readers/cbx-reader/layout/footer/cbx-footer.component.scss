@@ -30,8 +30,9 @@ $transition-fast: 150ms ease;
 }
 
 .footer-content {
-  height: 52px;
-  padding: 0 16px;
+  height: calc(52px + env(safe-area-inset-bottom, 0px));
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
