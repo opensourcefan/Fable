@@ -166,7 +166,8 @@
 }
 
 .cover-container:hover .select-checkbox,
-.author-card.selected .select-checkbox {
+.author-card.selected .select-checkbox,
+.author-card.select-mode-active .select-checkbox {
   opacity: 1;
   visibility: visible;
 }

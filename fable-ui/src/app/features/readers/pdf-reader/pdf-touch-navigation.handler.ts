@@ -26,6 +26,8 @@ export interface PdfTouchNavigationConfig {
   onNext: () => void;
   /** Called when the first touch interaction occurs (to dismiss hint). */
   onFirstTouch: () => void;
+  /** Optional guard returning false when gesture navigation should yield (panning, annotating, zoomed-in, selection). */
+  canNavigate?: () => boolean;
 }
 
 /**
@@ -46,6 +48,8 @@ export class PdfTouchNavigationHandler {
   private touchStartY = 0;
   private touchStartTime = 0;
   private touchStartPointerId: number | null = null;
+  private activePointers = new Set<number>();
+  private multiTouchInProgress = false;
   private firstTouchFired = false;
 
   /** Whether touch navigation should process events (page-based mode + active). */
@@ -71,10 +75,19 @@ export class PdfTouchNavigationHandler {
   // --- Event handlers (bound as arrow functions for stable references) ---
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (!this._active) return;
-    // Only single-finger touch
     if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+
+    this.activePointers.add(event.pointerId);
+    if (this.activePointers.size > 1) {
+      this.multiTouchInProgress = true;
+      this.clearTouch();
+      return;
+    }
+
+    if (!this._active) return;
+    if (this.multiTouchInProgress) return;
     if (this.touchStartPointerId != null) return; // already tracking a finger
+    if (this.config.canNavigate && !this.config.canNavigate()) return;
 
     // Ignore touches on toolbar, sidebar, form fields, buttons
     if (this.isInteractiveTarget(event.target)) return;
@@ -86,6 +99,17 @@ export class PdfTouchNavigationHandler {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+
+    this.activePointers.delete(event.pointerId);
+    if (this.multiTouchInProgress) {
+      if (this.activePointers.size === 0) {
+        this.multiTouchInProgress = false;
+      }
+      this.clearTouch();
+      return;
+    }
+
     if (this.touchStartPointerId == null || event.pointerId !== this.touchStartPointerId) return;
 
     const startX = this.touchStartX;
@@ -94,7 +118,7 @@ export class PdfTouchNavigationHandler {
     this.clearTouch();
 
     if (!this._active) return;
-    if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+    if (this.config.canNavigate && !this.config.canNavigate()) return;
 
     const deltaX = event.clientX - startX;
     const deltaY = Math.abs(event.clientY - startY);
@@ -107,7 +131,7 @@ export class PdfTouchNavigationHandler {
     }
 
     // Swipe detection (longer horizontal gestures)
-    if (Math.abs(deltaX) >= this.MIN_SWIPE_PX && deltaY <= this.MAX_VERTICAL_DRIFT_PX) {
+    if (Math.abs(deltaX) >= this.MIN_SWIPE_PX && deltaY <= this.MAX_VERTICAL_DRIFT_PX && Math.abs(deltaX) > deltaY * 1.2) {
       if (deltaX < 0) {
         // Swipe left → next page (book convention)
         this.config.onNext();
@@ -136,6 +160,10 @@ export class PdfTouchNavigationHandler {
   };
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
+    this.activePointers.delete(event.pointerId);
+    if (this.activePointers.size === 0) {
+      this.multiTouchInProgress = false;
+    }
     if (this.touchStartPointerId != null && event.pointerId === this.touchStartPointerId) {
       this.clearTouch();
     }

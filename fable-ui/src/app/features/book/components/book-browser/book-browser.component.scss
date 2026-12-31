@@ -386,11 +386,13 @@
 }
 
 .entity-menu-wrapper {
-  margin-left: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.25rem;
   flex-shrink: 0;
 
   @media (max-width: 768px) {
-    margin-left: 0.25rem;
+    margin-left: 0.15rem;
 
     ::ng-deep .p-button {
       width: 36px;
@@ -403,6 +405,7 @@
 
 .mobile-dir-menu-wrapper {
   margin-left: 0rem;
+  gap: 0.1rem;
 
   ::ng-deep .p-button {
     padding-left: 0.15rem !important;
@@ -534,6 +537,24 @@
 }
 
 // Popover content containers
+.column-popover-header,
+.search-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.column-popover-title,
+.search-popover-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
 .column-popover-content {
   width: 200px;
 

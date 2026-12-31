@@ -170,7 +170,7 @@ export class DialogLauncherService {
   openLibraryMetadataFetchDialog(libraryId: number): DynamicDialogRef | null {
     return this.openDialog(MetadataFetchOptionsComponent, {
       showHeader: false,
-      styleClass: `${DialogSize.SM} ${DialogStyle.MINIMAL}`,
+      styleClass: this.getScrollablePickerDialogStyle(DialogSize.LG),
       data: {
         libraryId: libraryId,
         metadataRefreshType: MetadataRefreshType.LIBRARY,
@@ -208,14 +208,14 @@ export class DialogLauncherService {
   openCreateUserDialog(): DynamicDialogRef | null {
     return this.openDialog(CreateUserDialogComponent, {
       showHeader: false,
-      styleClass: `${DialogSize.LG} ${DialogStyle.MINIMAL}`,
+      styleClass: this.getScrollablePickerDialogStyle(DialogSize.LG),
     });
   }
 
   openUserProfileDialog(): DynamicDialogRef | null {
     return this.openDialog(UserProfileDialogComponent, {
       showHeader: false,
-      styleClass: `${DialogSize.SM} ${DialogStyle.MINIMAL}`,
+      styleClass: this.getScrollablePickerDialogStyle(DialogSize.SM),
     });
   }
 

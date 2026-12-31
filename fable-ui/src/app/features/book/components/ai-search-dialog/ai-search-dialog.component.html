@@ -230,7 +230,7 @@
           tooltipPosition="top">
           <i class="pi pi-info-circle"></i>
         </button>
-        <p-popover #infoPopover [dismissable]="true" appendTo="body" [style]="{ width: '520px', maxWidth: '90vw' }" (onShow)="infoPopoverVisible = true" (onHide)="infoPopoverVisible = false">
+        <p-popover #infoPopover [dismissable]="true" appendTo="body" [style]="{ width: '520px', maxWidth: '90vw' }" (onShow)="onInfoPopoverShow()" (onHide)="onInfoPopoverHide()">
           <div class="ai-search-info-popover-header">
             <span>AI Search Guidelines</span>
             <p-button icon="pi pi-chevron-down" [text]="true" [rounded]="true" (onClick)="hideInfoPopover()" pTooltip="Close Guidelines"></p-button>

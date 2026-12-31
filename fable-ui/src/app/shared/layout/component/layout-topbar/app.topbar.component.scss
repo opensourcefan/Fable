@@ -65,12 +65,24 @@
   // Extra clearance beyond .topbar-content gap so pills/icons stay off the input.
   margin-inline-end: 1.5rem;
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     display: none;
   }
 
   :host-context(body.layout-phone) & {
     display: none;
+  }
+}
+
+:host-context(body.layout-phone) {
+  .topbar-ai-status,
+  .topbar-flush-status,
+  .topbar-import-status,
+  .topbar-directory-tagging-status,
+  .topbar-sidecar-backup-status,
+  .topbar-metadata-fetch-status,
+  .topbar-write-status {
+    display: none !important;
   }
 }
 
@@ -591,7 +603,7 @@
   position: relative;
   margin-left: auto;
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     display: block;
   }
 
@@ -603,13 +615,13 @@
 .mobile-center-bar {
   display: none;
 
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     position: absolute;
     left: 50%;
-    top: 50%;
+    top: calc(env(safe-area-inset-top, 0px) + 3.85rem / 2);
     transform: translate(-50%, -50%);
 
     .mobile-trigger {
@@ -623,12 +635,16 @@
     gap: 0.5rem;
     position: absolute;
     left: 50%;
-    top: 50%;
+    top: calc(env(safe-area-inset-top, 0px) + 3.85rem / 2);
     transform: translate(-50%, -50%);
 
     .mobile-trigger {
       margin-left: 0;
     }
+  }
+
+  :host-context(body.header-bottom) & {
+    top: calc(3.85rem / 2);
   }
 }
 
@@ -747,11 +763,13 @@
   right: -0.4rem;
   background-color: var(--p-green-600, #16a34a);
   color: white;
-  border-radius: 50%;
-  width: 1.2rem;
+  border-radius: 999px;
+  min-width: 1.2rem;
   height: 1.2rem;
-  font-size: 0.75rem;
+  padding: 0 0.25rem;
+  font-size: 0.72rem;
   font-weight: 600;
+  line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -902,6 +920,10 @@
 
   // Escape hatch for toolbar layout — always available on desktop/tablet.
   // Phone keeps the overflow menu only (space is too tight for this control).
+  @media (max-width: 767px) {
+    display: none;
+  }
+
   :host-context(body.layout-phone) & {
     display: none;
   }

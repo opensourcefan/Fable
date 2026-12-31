@@ -4,10 +4,19 @@
       <div class="header-icon">
         <i class="pi pi-barcode" aria-hidden="true"></i>
       </div>
-      <div>
+      <div class="header-copy">
         <h2>{{ t('title') }}</h2>
         <p>{{ t('description', {count}) }}</p>
       </div>
+      <p-button
+        icon="pi pi-times"
+        [rounded]="true"
+        [text]="true"
+        severity="secondary"
+        class="dialog-close-btn"
+        aria-label="Close"
+        (onClick)="cancel()">
+      </p-button>
     </header>
 
     <div class="dialog-body">

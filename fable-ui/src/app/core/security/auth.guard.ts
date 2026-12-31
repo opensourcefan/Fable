@@ -2,7 +2,7 @@ import {inject} from '@angular/core';
 import {CanActivateFn, Router, UrlTree} from '@angular/router';
 import {catchError, filter, finalize, map, Observable, of, take, timer} from 'rxjs';
 import {AuthService} from '../../shared/service/auth.service';
-import {isTransientNetworkError} from '../util/network-error.util';
+import {isPreservableRefreshError} from '../util/network-error.util';
 
 export const AuthGuard: CanActivateFn = (_route, _state) => {
   const router = inject(Router);
@@ -47,7 +47,7 @@ export const AuthGuard: CanActivateFn = (_route, _state) => {
       catchError((err) => {
         authService.isRefreshing = false;
         authService.refreshTokenSubject.next(null);
-        if (isTransientNetworkError(err)) {
+        if (isPreservableRefreshError(err)) {
           return of(false);
         }
         authService.clearSessionOnLoginPage();

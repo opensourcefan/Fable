@@ -85,10 +85,19 @@ export class CbxHeaderComponent implements OnInit, OnDestroy, DoCheck {
     return this.headerService.title;
   }
 
+  get hasOpenMenu(): boolean {
+    return this.overflowOpen || this.aiMenuOpen || this.panelAdjustOpen || this.joystickMenuOpen;
+  }
+
   ngOnInit(): void {
     this.headerService.forceVisible$
       .pipe(takeUntil(this.destroy$))
-      .subscribe(visible => this.isVisible = visible);
+      .subscribe(visible => {
+        this.isVisible = visible;
+        if (!visible) {
+          this.closeMenus();
+        }
+      });
 
     this.headerService.state$
       .pipe(takeUntil(this.destroy$))
@@ -397,6 +406,13 @@ export class CbxHeaderComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   onToggleJoystickPositionLock(): void {
+    this.toggleJoystickPositionLock.emit();
+  }
+
+  onJoystickPositionLockedSelect(locked: boolean): void {
+    if (this.joystickPositionLocked === locked) {
+      return;
+    }
     this.toggleJoystickPositionLock.emit();
   }
 

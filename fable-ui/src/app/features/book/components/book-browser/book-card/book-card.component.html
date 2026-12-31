@@ -99,7 +99,7 @@
     }
 
     @if (!_isSeriesViewActive && hasDigitalFile()) {
-      <a class="read-btn" [routerLink]="urlHelper.getBookPrimaryReadingUrl(book)" (click)="readBook(book)"><p-button [rounded]="true" [icon]="readButtonIcon" (click)="readBook(book)"
+      <a class="read-btn" [routerLink]="urlHelper.getBookPrimaryReadingUrl(book)" (click)="readBook(book)"><p-button [rounded]="true" [icon]="readButtonIcon"
         [pTooltip]="_isContinueReading ? ('book.card.alt.continueReading' | transloco) : ''"
         tooltipPosition="bottom"
         [ariaLabel]="_isContinueReading ? ('book.card.alt.continueReading' | transloco) : (_isAudiobook ? ('book.card.alt.playAudiobook' | transloco) : ('book.card.alt.readBook' | transloco))"></p-button></a>
@@ -201,7 +201,7 @@
 
 <ng-template cdkPortal>
   @if (activeInlineMobileViewerBook; as viewerBook) {
-    <div class="book-card-mobile-preview-backdrop">
+    <div class="book-card-mobile-preview-backdrop" tabindex="-1" (click)="onInlinePreviewBackdropClick($event)" (keydown.escape)="closeInlineMobilePreview()">
       <section class="book-card-mobile-preview"
                role="dialog"
                aria-modal="false"
@@ -211,6 +211,13 @@
                (touchend)="onInlineViewerTouchEnd($event)"
                (touchcancel)="onInlineViewerTouchCancel()">
         <div class="book-card-mobile-preview-cover-shell">
+          <button type="button"
+                  class="book-card-mobile-preview-close-button"
+                  (click)="closeInlineMobilePreview()"
+                  aria-label="Close preview">
+            <i class="pi pi-times" aria-hidden="true"></i>
+          </button>
+
           <img class="book-card-mobile-preview-cover"
                [src]="getInlineViewerCoverUrl(viewerBook)"
                [alt]="getInlineViewerTitle(viewerBook)" />

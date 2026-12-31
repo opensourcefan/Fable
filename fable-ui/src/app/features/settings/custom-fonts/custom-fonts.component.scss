@@ -3,11 +3,17 @@
 .main-container {
   width: 100%;
   padding: 1rem;
-  height: calc(100dvh - 10.5rem);
+  height: calc(100dvh - 7.6rem);
   overflow-y: auto;
 
   @media (min-width: 768px) {
     height: calc(100dvh - 11.65rem);
+  }
+}
+
+:host-context(body.header-bottom) .main-container {
+  @media (max-width: 767px) {
+    height: calc(100dvh - 7.1rem - env(safe-area-inset-bottom, 0px));
   }
 }
 

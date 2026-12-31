@@ -36,6 +36,8 @@
 .section-body {
   @include settings.settings-section-body;
   padding-left: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .filter-controls {
@@ -110,6 +112,7 @@
   font-family: 'SF Mono', 'Monaco', 'Courier New', monospace;
   font-size: 0.8rem;
   color: var(--p-text-muted-color);
+  white-space: nowrap;
 }
 
 .flag-emoji {
@@ -127,5 +130,27 @@
     display: block;
     font-size: 2rem;
     margin-bottom: 0.5rem;
+  }
+}
+
+@media (max-width: 768px) {
+  .filter-controls {
+    width: 100%;
+  }
+
+  ::ng-deep .action-filter,
+  ::ng-deep .user-filter,
+  ::ng-deep .date-range-filter {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+
+  ::ng-deep .p-datatable-table-container {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  ::ng-deep .p-datatable-table {
+    min-width: 880px;
   }
 }

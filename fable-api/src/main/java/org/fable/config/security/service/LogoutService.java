@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Instant;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -35,9 +36,21 @@ public class LogoutService {
     private final AuthenticationService authenticationService;
 
     public LogoutResponse logout(Authentication auth, String refreshToken, String origin) {
-        FableUserEntity user = resolveUser(auth, refreshToken);
+        RefreshTokenEntity providedToken = null;
+        FableUserEntity user;
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            var fableUser = authenticationService.getAuthenticatedUser();
+            user = userRepository.findByUsername(fableUser.getUsername())
+                    .orElseThrow(() -> ApiError.GENERIC_UNAUTHORIZED.createException("User not found"));
+        } else if (refreshToken != null && !refreshToken.isBlank()) {
+            providedToken = refreshTokenRepository.findByToken(refreshToken)
+                    .orElseThrow(() -> ApiError.GENERIC_UNAUTHORIZED.createException("Invalid refresh token"));
+            user = providedToken.getUser();
+        } else {
+            throw ApiError.GENERIC_UNAUTHORIZED.createException("No authentication context or refresh token provided");
+        }
 
-        revokeRefreshToken(user);
+        revokeRefreshToken(user, refreshToken, providedToken);
 
         String logoutUrl = null;
         if (user.getProvisioningMethod() == ProvisioningMethod.OIDC && appSettingService.getAppSettings().isOidcEnabled()) {
@@ -48,28 +61,33 @@ public class LogoutService {
         return new LogoutResponse(logoutUrl);
     }
 
-    private FableUserEntity resolveUser(Authentication auth, String refreshToken) {
-        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
-            var fableUser = authenticationService.getAuthenticatedUser();
-            return userRepository.findByUsername(fableUser.getUsername())
-                    .orElseThrow(() -> ApiError.GENERIC_UNAUTHORIZED.createException("User not found"));
+    private void revokeRefreshToken(FableUserEntity user, String refreshToken, RefreshTokenEntity resolvedToken) {
+        if (resolvedToken != null) {
+            revokeSingleTokenIfOwned(user, resolvedToken);
+            return;
         }
-
         if (refreshToken != null && !refreshToken.isBlank()) {
-            RefreshTokenEntity tokenEntity = refreshTokenRepository.findByToken(refreshToken)
-                    .orElseThrow(() -> ApiError.GENERIC_UNAUTHORIZED.createException("Invalid refresh token"));
-            return tokenEntity.getUser();
+            refreshTokenRepository.findByToken(refreshToken)
+                    .ifPresent(token -> revokeSingleTokenIfOwned(user, token));
+            return;
         }
-
-        throw ApiError.GENERIC_UNAUTHORIZED.createException("No authentication context or refresh token provided");
-    }
-
-    private void revokeRefreshToken(FableUserEntity user) {
+        // Fallback when no device-specific refresh token is provided: revoke all active tokens.
         refreshTokenRepository.findAllByUserAndRevokedFalse(user).forEach(token -> {
             token.setRevoked(true);
             token.setRevocationDate(Instant.now());
             refreshTokenRepository.save(token);
         });
+    }
+
+    private void revokeSingleTokenIfOwned(FableUserEntity user, RefreshTokenEntity token) {
+        if (token.getUser() == null || !Objects.equals(token.getUser().getId(), user.getId())) {
+            return;
+        }
+        if (!token.isRevoked()) {
+            token.setRevoked(true);
+            token.setRevocationDate(Instant.now());
+            refreshTokenRepository.save(token);
+        }
     }
 
     private String buildOidcLogoutUrl(FableUserEntity user, String origin) {

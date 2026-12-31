@@ -17,6 +17,8 @@ export const READER_LOCKED_VIEWPORT_CONTENT =
 
 let readerZoomLockCount = 0;
 let savedViewportContent: string | null = null;
+let pendingResetRafId: number | null = null;
+let pendingRestoreTo: string | null = null;
 
 export function getBrowserPageZoomScale(win: Window = window): number {
   return win.visualViewport?.scale ?? 1;
@@ -45,15 +47,31 @@ export function resetBrowserPageZoom(doc: Document = document): void {
   if (!meta) {
     return;
   }
+  const currentContent = meta.getAttribute('content');
+  const unlockedRestoreTarget =
+    pendingRestoreTo
+    ?? savedViewportContent
+    ?? (currentContent && currentContent !== READER_LOCKED_VIEWPORT_CONTENT
+      ? currentContent
+      : DEFAULT_VIEWPORT_CONTENT);
   const restoreTo = readerZoomLockCount > 0
     ? READER_LOCKED_VIEWPORT_CONTENT
-    : (savedViewportContent ?? meta.getAttribute('content') ?? DEFAULT_VIEWPORT_CONTENT);
+    : unlockedRestoreTarget;
+
+  if (pendingResetRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pendingResetRafId);
+    pendingResetRafId = null;
+  }
+  pendingRestoreTo = restoreTo;
 
   meta.setAttribute('content', READER_LOCKED_VIEWPORT_CONTENT);
   // Force style recalc so Chromium applies the lock before we restore.
   void doc.documentElement.offsetHeight;
-  requestAnimationFrame(() => {
-    meta.setAttribute('content', restoreTo);
+  pendingResetRafId = requestAnimationFrame(() => {
+    const target = readerZoomLockCount > 0 ? READER_LOCKED_VIEWPORT_CONTENT : (pendingRestoreTo ?? DEFAULT_VIEWPORT_CONTENT);
+    pendingResetRafId = null;
+    pendingRestoreTo = null;
+    meta.setAttribute('content', target);
   });
 }
 
@@ -110,6 +128,11 @@ export function shouldLockReaderBrowserZoom(opts: {
 
 /** Test / emergency reset of refcount state. */
 export function resetReaderBrowserZoomLockStateForTests(): void {
+  if (pendingResetRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pendingResetRafId);
+  }
+  pendingResetRafId = null;
+  pendingRestoreTo = null;
   readerZoomLockCount = 0;
   savedViewportContent = null;
 }

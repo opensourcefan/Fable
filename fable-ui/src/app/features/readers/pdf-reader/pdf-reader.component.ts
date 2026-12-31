@@ -1,5 +1,5 @@
 import {Component, ElementRef, inject, NgZone, OnDestroy, OnInit, ViewChild} from '@angular/core';
-import {ActivatedRoute} from '@angular/router';
+import {ActivatedRoute, Router} from '@angular/router';
 import {EditorAnnotation, NgxExtendedPdfViewerModule, NgxExtendedPdfViewerService, PageViewModeType, PDFNotificationService, pdfDefaultOptions, ScrollModeType, ZoomType} from 'ngx-extended-pdf-viewer';
 import {PageTitleService} from "../../../shared/service/page-title.service";
 import {BookService} from '../../book/service/book.service';
@@ -132,6 +132,8 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   pdfJsSidebarOpen = false;
   @ViewChild(PdfSidebarComponent) pdfSidebar?: PdfSidebarComponent;
   private sidebarBackHandle: MobileBackHandle | null = null;
+  private pdfJsSidebarBackHandle: MobileBackHandle | null = null;
+  private toolbarMenuBackHandle: MobileBackHandle | null = null;
   private sidebarCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private pdfJsSidebarListener: ((evt: unknown) => void) | null = null;
 
@@ -187,6 +189,7 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   private messageService = inject(MessageService);
   private failureNotifications = inject(FailureNotificationService);
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private pageTitle = inject(PageTitleService);
   private readingSessionService = inject(ReadingSessionService);
   private writeProgressService = inject(WriteProgressService);
@@ -361,6 +364,10 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
     }
     this.sidebarBackHandle?.release(false);
     this.sidebarBackHandle = null;
+    this.pdfJsSidebarBackHandle?.release(false);
+    this.pdfJsSidebarBackHandle = null;
+    this.toolbarMenuBackHandle?.release(false);
+    this.toolbarMenuBackHandle = null;
 
     const app = this.pdfNotification.onPDFJSInitSignal();
     if (this.pdfJsSidebarListener && app?.eventBus?.off) {
@@ -429,7 +436,11 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
       this.readingSessionService.endSession(this.page.toString(), percentage);
     }
     this.writeProgressService.complete(this.t.translate('book.browser.toast.readingProgressUpdated'));
-    this.location.back();
+    if (window.history.length <= 2) {
+      this.router.navigate(['/dashboard']);
+    } else {
+      this.location.back();
+    }
   }
 
   // --- Bookmark methods ---
@@ -473,8 +484,24 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
     }
     const newVisibility = !app.pdfSidebar.isOpen;
     app.eventBus.dispatch('toggleSidebar', {visible: newVisibility});
-    this.pdfJsSidebarOpen = newVisibility;
+    this.syncPdfJsSidebarState(newVisibility);
     this.ensurePdfJsSidebarListener(app);
+  }
+
+  private syncPdfJsSidebarState(isOpen: boolean): void {
+    this.pdfJsSidebarOpen = isOpen;
+    if (isOpen) {
+      if (!this.pdfJsSidebarBackHandle) {
+        this.pdfJsSidebarBackHandle = this.mobileBackNavigation.register(() => {
+          const app = this.pdfNotification.onPDFJSInitSignal();
+          app?.eventBus?.dispatch('toggleSidebar', {visible: false});
+          this.syncPdfJsSidebarState(false);
+        });
+      }
+    } else {
+      this.pdfJsSidebarBackHandle?.release();
+      this.pdfJsSidebarBackHandle = null;
+    }
   }
 
   private ensurePdfJsSidebarListener(app: {
@@ -485,10 +512,12 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
       return;
     }
     this.pdfJsSidebarListener = () => {
-      this.pdfJsSidebarOpen = !!app.pdfSidebar?.isOpen;
+      this.zone.run(() => {
+        this.syncPdfJsSidebarState(!!app.pdfSidebar?.isOpen);
+      });
     };
     app.eventBus.on('sidebarviewchanged', this.pdfJsSidebarListener);
-    this.pdfJsSidebarOpen = !!app.pdfSidebar?.isOpen;
+    this.syncPdfJsSidebarState(!!app.pdfSidebar?.isOpen);
   }
 
   closeSidebar(): void {
@@ -741,10 +770,33 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
       onFirstTouch: () => {
         this.zone.run(() => this.dismissTouchZones());
       },
+      canNavigate: () => this.canUseTouchPageNavigation(),
     });
 
     // Activate if already in a page-based mode
     this.syncTouchHandlerActive();
+  }
+
+  private canUseTouchPageNavigation(): boolean {
+    if (this.annotationEditorActive || this.cursorTool === PDF_CURSOR_TOOL.HAND) {
+      return false;
+    }
+    if (this.sidebarOpen || this.pdfJsSidebarOpen || this.annotateMenuOpen || this.moreMenuOpen || this.zoomMenuOpen || this.showBookmarkDialog) {
+      return false;
+    }
+    if (typeof window !== 'undefined') {
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
+        return false;
+      }
+    }
+    if (typeof document !== 'undefined') {
+      const viewerContainer = document.getElementById('viewerContainer');
+      if (viewerContainer && viewerContainer.scrollWidth > viewerContainer.clientWidth + 4) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private destroyTouchNavigation(): void {
@@ -859,8 +911,10 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
       this.anchorToolbarMenu(event);
       this.toolbarMenuDismissGuard.arm();
       this.ensureToolbarMenuOutsideListener();
+      this.ensureToolbarMenuBackHandle();
     } else {
       this.teardownToolbarMenuOutsideListener();
+      this.releaseToolbarMenuBackHandle();
     }
   }
 
@@ -875,8 +929,10 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
       this.anchorToolbarMenu(event);
       this.toolbarMenuDismissGuard.arm();
       this.ensureToolbarMenuOutsideListener();
+      this.ensureToolbarMenuBackHandle();
     } else {
       this.teardownToolbarMenuOutsideListener();
+      this.releaseToolbarMenuBackHandle();
     }
   }
 
@@ -891,8 +947,10 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
       this.anchorToolbarMenu(event);
       this.toolbarMenuDismissGuard.arm();
       this.ensureToolbarMenuOutsideListener();
+      this.ensureToolbarMenuBackHandle();
     } else {
       this.teardownToolbarMenuOutsideListener();
+      this.releaseToolbarMenuBackHandle();
     }
   }
 
@@ -901,6 +959,20 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
     this.moreMenuOpen = false;
     this.zoomMenuOpen = false;
     this.teardownToolbarMenuOutsideListener();
+    this.releaseToolbarMenuBackHandle();
+  }
+
+  private ensureToolbarMenuBackHandle(): void {
+    if (!this.toolbarMenuBackHandle) {
+      this.toolbarMenuBackHandle = this.mobileBackNavigation.register(() => {
+        this.closeToolbarMenus();
+      });
+    }
+  }
+
+  private releaseToolbarMenuBackHandle(): void {
+    this.toolbarMenuBackHandle?.release();
+    this.toolbarMenuBackHandle = null;
   }
 
   private anchorToolbarMenu(event: Event): void {

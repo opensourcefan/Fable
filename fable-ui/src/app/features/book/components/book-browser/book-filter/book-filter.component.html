@@ -2,7 +2,18 @@
 <div class="book-filter-container">
 
   <div class="filter-header">
-    <span class="filter-title">{{ t('title') }}</span>
+    <div class="filter-title-row">
+      <span class="filter-title">{{ t('title') }}</span>
+      @if (showMobileClose) {
+        <button
+          type="button"
+          class="filter-mobile-close-btn"
+          (click)="closeRequested.emit()"
+          aria-label="Close filters">
+          <i class="pi pi-times" aria-hidden="true"></i>
+        </button>
+      }
+    </div>
     <div class="filter-controls">
       <div class="filter-sort-buttons">
         <p-button

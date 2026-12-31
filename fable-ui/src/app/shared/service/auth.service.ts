@@ -1,14 +1,14 @@
 import {inject, Injectable, Injector, OnDestroy} from '@angular/core';
 import {HttpClient} from '@angular/common/http';
-import {BehaviorSubject, firstValueFrom, Observable, tap, timer} from 'rxjs';
-import {filter, finalize, shareReplay, take} from 'rxjs/operators';
+import {BehaviorSubject, firstValueFrom, Observable, of, Subscription, tap, throwError, timer} from 'rxjs';
+import {catchError, filter, finalize, shareReplay, take} from 'rxjs/operators';
 import {RxStompService} from '../websocket/rx-stomp.service';
 import {API_CONFIG} from '../../core/config/api-config';
 import {createRxStompConfig} from '../websocket/rx-stomp.config';
 import {Router} from '@angular/router';
 import {PostLoginInitializerService} from '../../core/services/post-login-initializer.service';
 import {AuthTokenResponse} from '../model/auth-token-response.model';
-import {isTransientNetworkError} from '../../core/util/network-error.util';
+import {isPreservableRefreshError} from '../../core/util/network-error.util';
 
 const ACCESS_TOKEN_STORAGE_KEY = 'accessToken_Internal';
 const REFRESH_TOKEN_STORAGE_KEY = 'refreshToken_Internal';
@@ -49,6 +49,33 @@ export class AuthService implements OnDestroy {
   /** Handle for the proactive refresh timer, cleared on logout / destroy. */
   private proactiveRefreshTimerId: ReturnType<typeof setTimeout> | null = null;
 
+  private readonly onStorageEvent = (event: StorageEvent): void => {
+    if (event.storageArea !== localStorage) {
+      return;
+    }
+    if (event.key === ACCESS_TOKEN_STORAGE_KEY || event.key === ACCESS_TOKEN_EXPIRY_STORAGE_KEY) {
+      const stored = this.readStoredTokenResponse();
+      if (stored) {
+        if (this.tokenSubject.value !== stored.accessToken) {
+          this.tokenSubject.next(stored.accessToken);
+        }
+        this.scheduleProactiveRefresh(stored.expires);
+      } else if (!this.getInternalAccessToken() && !this.getInternalRefreshToken()) {
+        this.cancelProactiveRefresh();
+        this.tokenSubject.next(null);
+      }
+    } else if (event.key === REFRESH_TOKEN_STORAGE_KEY && event.newValue === null) {
+      this.cancelProactiveRefresh();
+      this.tokenSubject.next(null);
+    }
+  };
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', this.onStorageEvent);
+    }
+  }
+
   internalLogin(credentials: { username: string; password: string }): Observable<AuthTokenResponse> {
     return this.http.post<AuthTokenResponse>(`${this.apiUrl}/login`, credentials).pipe(
       tap((response) => {
@@ -65,19 +92,117 @@ export class AuthService implements OnDestroy {
     if (this.refreshInFlight$) {
       return this.refreshInFlight$;
     }
-    const refreshToken = this.getInternalRefreshToken();
-    this.refreshInFlight$ = this.http.post<AuthTokenResponse>(`${this.apiUrl}/refresh`, {refreshToken}).pipe(
-      tap((response) => {
-        if (response.accessToken && response.refreshToken) {
-          this.saveInternalTokens(response);
-        }
-      }),
+    const initialRefreshToken = this.getInternalRefreshToken();
+    this.refreshInFlight$ = this.runWithCrossTabRefreshLock(() => {
+      // If another tab already rotated the refresh token while we waited for the lock,
+      // adopt those fresh tokens without re-sending the already-revoked refresh token.
+      const adoptedBeforeRequest = this.tryAdoptRotatedTokens(initialRefreshToken);
+      if (adoptedBeforeRequest) {
+        return of(adoptedBeforeRequest);
+      }
+      const refreshToken = this.getInternalRefreshToken();
+      return this.http.post<AuthTokenResponse>(`${this.apiUrl}/refresh`, {refreshToken}).pipe(
+        tap((response) => {
+          if (response.accessToken && response.refreshToken) {
+            this.saveInternalTokens(response);
+          }
+        }),
+        catchError((err) => {
+          // Fallback when Web Locks is unavailable: if another tab rotated the refresh
+          // token while our request was in flight, adopt it instead of failing with 401.
+          const adoptedAfterError = this.tryAdoptRotatedTokens(refreshToken);
+          if (adoptedAfterError) {
+            return of(adoptedAfterError);
+          }
+          return throwError(() => err);
+        })
+      );
+    }).pipe(
       finalize(() => {
         this.refreshInFlight$ = null;
       }),
       shareReplay(1)
     );
     return this.refreshInFlight$;
+  }
+
+  private readStoredTokenResponse(): AuthTokenResponse | null {
+    const accessToken = this.getInternalAccessToken();
+    const refreshToken = this.getInternalRefreshToken();
+    const expires = this.getInternalAccessTokenExpiry();
+    const isDefaultPassword = this.getInternalDefaultPassword();
+    if (!accessToken || !refreshToken || expires === null || expires <= Date.now()) {
+      return null;
+    }
+    return {
+      accessToken,
+      refreshToken,
+      expires,
+      isDefaultPassword: isDefaultPassword ?? false,
+    };
+  }
+
+  private tryAdoptRotatedTokens(sentRefreshToken: string | null): AuthTokenResponse | null {
+    const latestRefreshToken = this.getInternalRefreshToken();
+    if (!latestRefreshToken || latestRefreshToken === sentRefreshToken) {
+      return null;
+    }
+    const stored = this.readStoredTokenResponse();
+    if (!stored) {
+      return null;
+    }
+    this.tokenSubject.next(stored.accessToken);
+    this.scheduleProactiveRefresh(stored.expires);
+    return stored;
+  }
+
+  private runWithCrossTabRefreshLock<T>(work: () => Observable<T>): Observable<T> {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    if (!locks || typeof locks.request !== 'function') {
+      return work();
+    }
+    return new Observable<T>((subscriber) => {
+      let innerSub: Subscription | null = null;
+      let release: (() => void) | null = null;
+      let unsubscribed = false;
+      const releaseOnce = () => {
+        if (release) {
+          const fn = release;
+          release = null;
+          fn();
+        }
+      };
+
+      locks.request('fable-auth-refresh', () => new Promise<void>((resolveLock) => {
+        release = resolveLock;
+        if (unsubscribed) {
+          releaseOnce();
+          return;
+        }
+        innerSub = work().subscribe({
+          next: (value) => subscriber.next(value),
+          error: (err) => {
+            releaseOnce();
+            subscriber.error(err);
+          },
+          complete: () => {
+            releaseOnce();
+            subscriber.complete();
+          }
+        });
+      })).catch((err) => {
+        releaseOnce();
+        if (!unsubscribed) {
+          subscriber.error(err);
+        }
+      });
+
+      return () => {
+        unsubscribed = true;
+        innerSub?.unsubscribe();
+        releaseOnce();
+      };
+    });
   }
 
   remoteLogin(): Observable<AuthTokenResponse> {
@@ -255,7 +380,7 @@ export class AuthService implements OnDestroy {
     } catch (err) {
       this.isRefreshing = false;
       this.refreshTokenSubject.next(null);
-      if (isTransientNetworkError(err)) {
+      if (isPreservableRefreshError(err)) {
         console.warn('AuthService: Token refresh deferred during transient outage; preserving session.');
         return this.getInternalAccessToken();
       }
@@ -321,7 +446,7 @@ export class AuthService implements OnDestroy {
       },
       error: (err) => {
         console.warn('AuthService: Proactive token refresh failed:', err);
-        if (isTransientNetworkError(err) && this.getInternalRefreshToken()) {
+        if (isPreservableRefreshError(err) && this.getInternalRefreshToken()) {
           this.cancelProactiveRefresh();
           this.proactiveRefreshTimerId = setTimeout(() => {
             this.executeProactiveRefresh();
@@ -339,9 +464,12 @@ export class AuthService implements OnDestroy {
     }
   }
 
-  /** Clean up the refresh timer when the service is destroyed. */
+  /** Clean up the refresh timer and cross-tab storage listener when the service is destroyed. */
   ngOnDestroy(): void {
     this.cancelProactiveRefresh();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', this.onStorageEvent);
+    }
   }
 
   private readStoredNumber(key: string): number | null {

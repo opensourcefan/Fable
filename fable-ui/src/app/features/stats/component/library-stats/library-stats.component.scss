@@ -983,6 +983,12 @@
     grid-template-columns: 1fr;
   }
 
+  .ai-search-page {
+    grid-template-columns: 1fr;
+    padding: 0.55rem;
+    gap: 0.55rem;
+  }
+
   .ai-comic-page {
     width: 100%;
     grid-template-columns: 1fr;

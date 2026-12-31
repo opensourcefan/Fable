@@ -1,6 +1,12 @@
 <div class="quick-settings-overlay" tabindex="0" (keydown.enter)="onOverlayDismiss()" (pointerdown)="onOverlayDismiss($event)" (click)="onOverlayDismiss($event)">
   <div class="quick-settings-panel" tabindex="0" (keydown)="$event.stopPropagation()" (pointerdown)="$event.stopPropagation()" (click)="$event.stopPropagation()">
     <div class="pointer"></div>
+    <div class="panel-header">
+      <span class="panel-title">{{ 'readerCbx.header.settings' | transloco }}</span>
+      <button type="button" class="panel-close-btn" (click)="onOverlayDismiss()" aria-label="Close">
+        <app-reader-icon name="close" [size]="18" />
+      </button>
+    </div>
     <div class="panel-body">
       <!-- Fit Mode -->
       <div class="control">

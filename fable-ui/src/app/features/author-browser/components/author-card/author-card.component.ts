@@ -25,6 +25,7 @@ export class AuthorCardComponent implements OnChanges {
   @Input() canQuickMatch = false;
   @Input() canDelete = false;
   @Input() isCheckboxEnabled = false;
+  @Input() showCheckboxAlways = false;
   @Input() isSelected = false;
   @Output() cardClick = new EventEmitter<AuthorSummary>();
   @Output() quickMatched = new EventEmitter<AuthorSummary>();

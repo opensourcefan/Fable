@@ -26,6 +26,16 @@
     color: var(--text-color-secondary);
     font-size: 0.9rem;
   }
+
+  .header-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .dialog-close-btn {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
 }
 
 .header-icon {

@@ -182,6 +182,7 @@ export class BookSearcherComponent implements OnInit, OnDestroy {
     this.searchQuery = '';
     this.books = [];
     this.isLoading = false;
+    this.#searchSubject.next('');
   }
 
   /**
@@ -222,7 +223,7 @@ export class BookSearcherComponent implements OnInit, OnDestroy {
   }
 
   get isDropdownOpen(): boolean {
-    return this.books.length > 0 || this.isLoading;
+    return this.books.length > 0 || this.isLoading || this.searchQuery.trim().length >= 2;
   }
 
   @HostListener('document:click', ['$event'])

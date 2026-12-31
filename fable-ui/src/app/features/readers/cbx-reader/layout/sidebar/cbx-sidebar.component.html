@@ -15,6 +15,9 @@
             <p class="book-authors">{{ bookInfo.authors }}</p>
           }
         </div>
+        <button type="button" class="sidebar-close-btn" (click)="onOverlayDismiss()" aria-label="Close">
+          <app-reader-icon name="close" [size]="18"></app-reader-icon>
+        </button>
       </header>
 
       <nav class="tabs">

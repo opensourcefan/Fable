@@ -31,6 +31,7 @@ import {animate, style, transition, trigger} from "@angular/animations";
 import {AfterViewChecked, Component, ElementRef, inject, OnDestroy, ViewChild} from '@angular/core';
 import {BookCardOverlayPreferenceService} from '../book-browser/book-card-overlay-preference.service';
 import {UrlHelperService} from '../../../../shared/service/url-helper.service';
+import {MobileUxService} from '../../../../core/services/mobile-ux.service';
 
 interface ReadStatusSegment {
   status: ReadStatus;
@@ -123,8 +124,10 @@ export class SeriesPageComponent implements OnDestroy, AfterViewChecked {
   protected appSettingsService = inject(AppSettingsService);
   private readonly t = inject(TranslocoService);
   protected urlHelper = inject(UrlHelperService);
+  private readonly mobileUx = inject(MobileUxService);
 
   @ViewChild('descriptionContent') descriptionContentRef?: ElementRef<HTMLElement>;
+  screenWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
   tab = "view";
   isExpanded = false;
   isOverflowing = false;
@@ -440,17 +443,42 @@ export class SeriesPageComponent implements OnDestroy, AfterViewChecked {
         this.allowFileDeletion = settings?.allowFileDeletion ?? false;
       })
     );
+
+    this.userSub.add(
+      this.mobileUx.screenWidth$.subscribe(width => {
+        this.screenWidth = width;
+      })
+    );
   }
 
   ngOnDestroy(): void {
     this.userSub.unsubscribe();
   }
 
+  get isMobile(): boolean {
+    return this.mobileUx.isPhone || this.screenWidth <= 767;
+  }
+
   get currentCardSize() {
-    return this.coverScalePreferenceService.currentCardSize;
+    const base = this.coverScalePreferenceService.currentCardSize;
+    if (!this.isMobile) {
+      return base;
+    }
+    const maxTwoColWidth = Math.max(120, Math.floor((this.screenWidth - 48) / 2));
+    if (base.width <= maxTwoColWidth) {
+      return base;
+    }
+    const ratio = base.height / base.width;
+    return {
+      width: maxTwoColWidth,
+      height: Math.round(maxTwoColWidth * ratio)
+    };
   }
 
   get gridColumnMinWidth(): string {
+    if (this.isMobile) {
+      return `${this.currentCardSize.width}px`;
+    }
     return this.coverScalePreferenceService.gridColumnMinWidth;
   }
 

@@ -1,12 +1,12 @@
-import {Component, inject} from '@angular/core';
+import {Component, inject, OnDestroy, OnInit} from '@angular/core';
 import {LiveNotificationBoxComponent} from '../live-notification-box/live-notification-box.component';
 import {MetadataProgressService} from '../../service/metadata-progress.service';
-import {map, startWith} from 'rxjs/operators';
+import {map, startWith, takeUntil} from 'rxjs/operators';
 import {AsyncPipe} from '@angular/common';
 import {BookdropFileService} from '../../../features/bookdrop/service/bookdrop-file.service';
 import {BookdropFilesWidgetComponent} from '../../../features/bookdrop/component/bookdrop-files-widget/bookdrop-files-widget.component';
 import {MetadataProgressWidgetComponent} from '../metadata-progress-widget/metadata-progress-widget-component';
-import {combineLatest} from 'rxjs';
+import {combineLatest, Subject} from 'rxjs';
 import {AiSearchScanProgressService} from '../../service/ai-search-scan-progress.service';
 import {AiSearchProgressWidgetComponent} from '../ai-search-progress-widget/ai-search-progress-widget-component';
 import {SystemJobProgressWidgetComponent} from '../system-job-progress-widget/system-job-progress-widget.component';
@@ -50,10 +50,15 @@ const SYSTEM_JOB_TYPES = new Set<string>([
   standalone: true,
   styleUrl: './unified-notification-popover-component.scss'
 })
-export class UnifiedNotificationBoxComponent {
+export class UnifiedNotificationBoxComponent implements OnInit, OnDestroy {
   private taskService = inject(TaskService);
   private writeProgressService = inject(WriteProgressService);
   private sidecarBackupProgressService = inject(SidecarBackupProgressService);
+  private destroy$ = new Subject<void>();
+
+  activeTab = '0';
+  private hasRunningTasks = false;
+  private failureCount = 0;
 
   metadataProgressService = inject(MetadataProgressService);
   bookdropFileService = inject(BookdropFileService);
@@ -112,6 +117,25 @@ export class UnifiedNotificationBoxComponent {
   );
 
   failureCount$ = this.notificationEventService.unreadFailureCount$;
+
+  ngOnInit(): void {
+    this.hasRunningTasks$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(hasTasks => this.hasRunningTasks = hasTasks);
+
+    this.failureCount$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(count => this.failureCount = count);
+  }
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
+  syncDefaultTabOnOpen(): void {
+    this.activeTab = this.failureCount > 0 && !this.hasRunningTasks ? '1' : '0';
+  }
 
   clearFinishedTasks(): void {
     this.metadataProgressService.dismissFinishedTasks();

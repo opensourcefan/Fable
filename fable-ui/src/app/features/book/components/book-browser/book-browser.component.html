@@ -53,30 +53,6 @@
                 @if (canShowStagingTriageChrome && !isMobile) {
                   <ng-container *ngTemplateOutlet="stagingTriageTabs"></ng-container>
                 }
-                @if (entityType !== EntityType.STAGING && entityOptions && entityOptions.length > 0) {
-                  <div class="entity-menu-wrapper">
-                    <p-button
-                      icon="pi pi-ellipsis-v"
-                      [rounded]="true"
-                      [text]="true"
-                      severity="info"
-                      (click)="entitymenu.toggle($event)">
-                    </p-button>
-                    <p-menu #entitymenu [model]="entityOptions" [popup]="true" appendTo="body"></p-menu>
-                  </div>
-                }
-                @if (activeMediaTypeFilter) {
-                  <div class="entity-menu-wrapper media-type-menu-wrapper">
-                    <p-button
-                      icon="pi pi-ellipsis-v"
-                      [rounded]="true"
-                      [text]="true"
-                      severity="info"
-                      (onClick)="openMediaTypeActionsMenu($event, mediaTypeMenu)">
-                    </p-button>
-                    <p-menu #mediaTypeMenu [model]="mediaTypeActionsMenuItems" [popup]="true" appendTo="body"></p-menu>
-                  </div>
-                }
               </div>
               @if (seriesCollapseFilter.isSeriesCollapsed && (bookState$ | async)?.books; as books) {
                 <p class="series-collapsed-info">
@@ -94,6 +70,33 @@
           }
         </div>
 
+        @if ((entityType$ | async) !== EntityType.STAGING && entityOptions && entityOptions.length > 0) {
+          <div class="entity-menu-wrapper">
+            <p-button
+              icon="pi pi-ellipsis-v"
+              [rounded]="true"
+              [text]="true"
+              severity="info"
+              ariaLabel="Options"
+              (click)="entitymenu.toggle($event)">
+            </p-button>
+            <p-menu #entitymenu [model]="entityOptions" [popup]="true" appendTo="body"></p-menu>
+          </div>
+        }
+        @if (activeMediaTypeFilter) {
+          <div class="entity-menu-wrapper media-type-menu-wrapper">
+            <p-button
+              icon="pi pi-ellipsis-v"
+              [rounded]="true"
+              [text]="true"
+              severity="info"
+              ariaLabel="Media type actions"
+              (onClick)="openMediaTypeActionsMenu($event, mediaTypeMenu)">
+            </p-button>
+            <p-menu #mediaTypeMenu [model]="mediaTypeActionsMenuItems" [popup]="true" appendTo="body"></p-menu>
+          </div>
+        }
+
         @if (showFilterAsPopover && canShowDirectoryExplorerOnMobile) {
           <div class="entity-menu-wrapper mobile-dir-menu-wrapper">
             <p-button
@@ -101,8 +104,19 @@
               [rounded]="true"
               [text]="true"
               severity="info"
+              ariaLabel="Folders"
               (click)="mobileDirPop.toggle($event)">
             </p-button>
+            @if (isDirectoryScopedView) {
+              <p-button
+                icon="pi pi-undo"
+                [rounded]="true"
+                [text]="true"
+                severity="warn"
+                ariaLabel="Reset directory scope"
+                (click)="resetDirectoryScope()">
+              </p-button>
+            }
             <p-popover #mobileDirPop [dismissable]="true" styleClass="dir-mobile-panel-popover" (onShow)="onMobileDirectoryPopoverShow()" (onHide)="onMobileDirectoryPopoverHide()">
               @if (mobileDirectoryPopoverOpen) {
                 <app-directory-mobile-panel (panelClose)="mobileDirPop.hide()"></app-directory-mobile-panel>
@@ -154,6 +168,16 @@
                   (onShow)="onColumnPopoverShow()"
                   (onHide)="onColumnPopoverHide()"
                 >
+                  <div class="column-popover-header">
+                    <span class="column-popover-title">{{ t('tooltip.visibleColumns') }}</span>
+                    <button
+                      type="button"
+                      class="display-settings-close-btn"
+                      (click)="columnPopover.hide()"
+                      aria-label="Close">
+                      <i class="pi pi-times" aria-hidden="true"></i>
+                    </button>
+                  </div>
                   <div class="column-popover-content">
                     <p-multiSelect
                       optionLabel="header"
@@ -444,10 +468,20 @@
               #searchDropdown
               [dismissable]="true"
               appendTo="body"
-              [style]="{ width: '24rem' }"
+              [style]="{ width: 'min(24rem, calc(100vw - 1.5rem))' }"
               (onShow)="onMobileSearchPopoverShow()"
               (onHide)="onMobileSearchPopoverHide()"
             >
+              <div class="search-popover-header">
+                <span class="search-popover-title">{{ t('tooltip.search') }}</span>
+                <button
+                  type="button"
+                  class="display-settings-close-btn"
+                  (click)="searchDropdown.hide()"
+                  aria-label="Close">
+                  <i class="pi pi-times" aria-hidden="true"></i>
+                </button>
+              </div>
               <div class="search-popover-content">
                 <input
                   #mobileSearchInput
@@ -456,6 +490,7 @@
                   [placeholder]="t('placeholder.search')"
                   [(ngModel)]="bookTitle"
                   (ngModelChange)="onSearchTermChange($event)"
+                  (keydown.enter)="searchDropdown.hide()"
                   class="search-input-full"
                   [class.has-ai-btn]="aiSearchEnabled"
                   inputmode="search"
@@ -484,6 +519,7 @@
                     [rounded]="true"
                     (click)="openAiSearch(); searchDropdown.hide(); isAiSearchError = false"
                     [pTooltip]="aiSearchStatus === 'STARTING' ? 'AI Search: Downloading Model...' : (aiSearchStatus === 'ERROR' ? 'AI Search Unavailable' : (isAiSearchActive ? 'AI Search: Searching...' : (isAiSearchError ? 'AI Search: No results - click to retry' : 'AI Search')))"
+                    [tooltipDisabled]="isMobile"
                     tooltipPosition="bottom"
                   ></p-button>
                 }
@@ -548,6 +584,7 @@
                   [minWidth]="200"
                   [maxWidth]="520"
                   [showFilter]="isMobileRightSidebarOpen"
+                  [showMobileClose]="true"
                   [entity$]="entity$"
                   [entityType$]="entityType$"
                   [filterMode]="selectedFilterMode | async"
@@ -555,7 +592,8 @@
                   [resetFilter$]="resetFilterSubject"
                   [searchFilteredBooks$]="searchFilteredForSidebar$"
                   (filterSelected)="onFilterSelected($event)"
-                  (filterModeChanged)="onFilterModeChanged($event)">
+                  (filterModeChanged)="onFilterModeChanged($event)"
+                  (closeRequested)="mobileRightSidebarPop.hide()">
                 </app-book-filter>
               }
             </p-popover>
@@ -604,6 +642,7 @@
                       (click)="metadataMenu.toggle($event)"
                       [disabled]="selectedCount === 0"
                       [pTooltip]="t('tooltip.metadataActions')"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top"
                       outlined="true"
                       severity="info"
@@ -617,6 +656,7 @@
                     [disabled]="selectedCount === 0"
                     (onClick)="openShelfAssigner()"
                     [pTooltip]="t('tooltip.assignToShelf')"
+                    [tooltipDisabled]="isMobile"
                     tooltipPosition="top">
                   </p-button>
                   <p-button
@@ -626,6 +666,7 @@
                     [disabled]="selectedCount === 0"
                     (onClick)="openBookTypeAssigner()"
                     pTooltip="Assign Media Type"
+                    [tooltipDisabled]="isMobile"
                     tooltipPosition="top">
                   </p-button>
                   <p-button
@@ -635,6 +676,7 @@
                     [disabled]="selectedCount === 0"
                     (onClick)="openStoryArcAssigner()"
                     pTooltip="Add to Story Arc"
+                    [tooltipDisabled]="isMobile"
                     tooltipPosition="top">
                   </p-button>
                   @if (entityType === EntityType.SHELF) {
@@ -645,6 +687,7 @@
                       [disabled]="selectedCount === 0"
                       (onClick)="openMoveShelfAssigner()"
                       pTooltip="Move to Shelf..."
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                     <p-button
@@ -654,6 +697,7 @@
                       [disabled]="selectedCount === 0"
                       (click)="unshelfBooks()"
                       [pTooltip]="t('tooltip.removeFromShelf')"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                   }
@@ -665,6 +709,7 @@
                       [disabled]="selectedCount === 0"
                       (click)="lockUnlockMetadata()"
                       [pTooltip]="t('tooltip.lockUnlockMetadata')"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                   }
@@ -676,6 +721,7 @@
                       [disabled]="selectedCount === 0"
                       (click)="moveFiles()"
                       [pTooltip]="t('tooltip.organizeFiles')"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                   }
@@ -687,6 +733,7 @@
                       (click)="attachFilesToBook()"
                       [disabled]="selectedCount === 0 || !canAttachFiles()"
                       [pTooltip]="t('tooltip.attachToBook')"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                   }
@@ -699,6 +746,7 @@
                         (click)="aiSearchMenu.toggle($event)"
                         [disabled]="selectedCount === 0"
                         [pTooltip]="aiSearchEnabled && aiPanelDetectionEnabled ? 'AI Actions' : (aiPanelDetectionEnabled ? 'AI Panel Actions' : 'AI Search Actions')"
+                        [tooltipDisabled]="isMobile"
                         tooltipPosition="top">
                       </p-button>
                       <p-tieredMenu #aiSearchMenu [model]="aiSearchMenuItems" [popup]="true" appendTo="body" styleClass="footer-menu"/>
@@ -711,6 +759,7 @@
                         (click)="moreActionsMenu.toggle($event)"
                         [disabled]="selectedCount === 0"
                         [pTooltip]="t('tooltip.moreActions')"
+                        [tooltipDisabled]="isMobile"
                         tooltipPosition="top"
                         outlined="true"
                         severity="info"
@@ -729,6 +778,7 @@
                   severity="success"
                   (click)="selectAllBooks()"
                   [pTooltip]="t('tooltip.selectAll')"
+                  [tooltipDisabled]="isMobile"
                   tooltipPosition="top">
                 </p-button>
                 <p-button
@@ -738,6 +788,7 @@
                   [disabled]="selectedCount === 0"
                   (click)="deselectAllBooks()"
                   [pTooltip]="t('tooltip.deselectAll')"
+                  [tooltipDisabled]="isMobile"
                   tooltipPosition="top">
                 </p-button>
               </div>
@@ -752,6 +803,7 @@
                       [disabled]="selectedCount === 0"
                       (click)="confirmDeleteBooksLibraryOnly()"
                       pTooltip="Remove from library permanently"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                     <p-button
@@ -761,6 +813,7 @@
                       [disabled]="selectedCount === 0"
                       (click)="confirmDeleteBooksLibraryUntilNextScan()"
                       pTooltip="Remove from library until next scan"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                   }
@@ -775,6 +828,7 @@
                       [disabled]="selectedCount === 0"
                       (click)="wipeSelectedMetadata()"
                       [pTooltip]="t('tooltip.wipeMetadata')"
+                      [tooltipDisabled]="isMobile"
                       tooltipPosition="top">
                     </p-button>
                   }
@@ -991,6 +1045,7 @@
       (click)="releaseFromStaging()"
       [attr.aria-label]="t('tooltip.releaseFromStaging')"
       [pTooltip]="t('tooltip.releaseFromStaging')"
+      [tooltipDisabled]="isMobile"
       tooltipPosition="top">
       <span class="staging-triage-label">{{ t('labels.release') }}</span>
     </button>

@@ -3,12 +3,12 @@
 
 .layout-topbar {
   position: fixed;
-  height: 3.85rem;
+  height: calc(3.85rem + env(safe-area-inset-top, 0px));
   z-index: 997;
   left: 0;
   top: 0;
   width: 100%;
-  padding: 0 1rem;
+  padding: env(safe-area-inset-top, 0px) max(1rem, env(safe-area-inset-right, 0px)) 0 max(1rem, env(safe-area-inset-left, 0px));
   background-color: color-mix(in srgb, var(--card-background) 25%, transparent);
   border: none;
   border-bottom: 1px solid var(--p-content-border-color);
@@ -29,13 +29,16 @@
   }
 }
 
-/* Bottom header position (phone mode only, opt-in via user preference) */
+/* Bottom header position (phone mode only, opt-in via user preference).
+   Anchor from top + 100dvh instead of bottom: 0 so Firefox Android's dynamic
+   bottom address bar never hides the bar inside the 100lvh layout viewport. */
 body.header-bottom .layout-topbar {
-  top: auto;
-  bottom: env(safe-area-inset-bottom, 0px);
+  top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px));
+  bottom: auto;
+  height: calc(3.85rem + env(safe-area-inset-bottom, 0px));
   border-bottom: none;
   border-top: 1px solid var(--p-content-border-color);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding: 0 max(1rem, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(1rem, env(safe-area-inset-left, 0px));
   background-color: var(--card-background) !important;
   box-shadow: 0px -3px 5px rgba(0, 0, 0, .02), 0px 0px 2px rgba(0, 0, 0, .05), 0px -1px 4px rgba(0, 0, 0, .08);
 }
@@ -51,15 +54,15 @@ body.header-bottom .layout-topbar::before {
 
 @mixin mobile-tablet-fixed-drawer {
   position: fixed !important;
-  top: 3.85rem !important;
+  top: calc(3.85rem + env(safe-area-inset-top, 0px)) !important;
   bottom: auto !important;
-  height: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px)) !important;
-  max-height: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px)) !important;
+  height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  max-height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
   margin: 0 !important;
 
   body.header-bottom & {
-    top: 0px !important;
-    bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px)) !important;
+    top: env(safe-area-inset-top, 0px) !important;
+    bottom: auto !important;
   }
 }
 
@@ -71,7 +74,8 @@ body.header-bottom .layout-topbar::before {
   }
 }
 
-body.layout-tablet .layout-topbar {
+body.layout-tablet .layout-topbar,
+body.layout-phone .layout-topbar {
   .layout-topbar-logo {
     display: none;
   }
@@ -80,16 +84,20 @@ body.layout-tablet .layout-topbar {
 .mobile-sidebar-popover {
   @media (max-width: 991px) {
     @include mobile-tablet-fixed-drawer;
+    max-width: min(85vw, calc(100vw - 3rem)) !important;
   }
 
-  body.layout-tablet & {
+  body.layout-tablet &,
+  body.layout-phone & {
     @include mobile-tablet-fixed-drawer;
+    max-width: min(85vw, calc(100vw - 3rem)) !important;
   }
 
   .p-popover-content {
     display: flex;
     flex-direction: column;
     width: var(--sidebar-width, 16rem);
+    max-width: 100%;
     height: 100%;
     max-height: 100%;
     overflow: hidden;
@@ -114,22 +122,84 @@ body.layout-tablet .layout-topbar {
   }
 }
 
+.mobile-popover-close-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  padding: 0.3rem 0.35rem 0.3rem 0.4rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.mobile-popover-close-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary-color);
+}
+
+.sidebar-section-selector-popover {
+  .p-popover-content {
+    max-width: calc(100vw - 1.5rem);
+    max-height: min(70dvh, 460px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .section-selector-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.45rem;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .section-selector-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-color);
+  }
+
+  .section-selector-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-secondary-color);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--ground-background);
+      color: var(--text-color);
+    }
+  }
+}
+
 .mobile-notifications-popover {
-  @media (max-width: 768px) {
+  @media (max-width: 767px) {
     position: fixed !important;
-    top: 3.85rem !important;
+    top: calc(3.85rem + env(safe-area-inset-top, 0px)) !important;
     bottom: auto !important;
     left: 1.25rem !important;
     right: 1.25rem !important;
     width: auto !important;
     max-width: calc(100vw - 2.5rem) !important;
-    max-height: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px) - 1rem) !important;
+    max-height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem) !important;
     margin: 0 !important;
 
     body.header-bottom & {
-      top: auto !important;
-      bottom: calc(3.85rem + env(safe-area-inset-bottom, 0px)) !important;
-      max-height: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px) - 1rem) !important;
+      top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px)) !important;
+      bottom: auto !important;
+      transform: translateY(-100%) !important;
+      max-height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem) !important;
     }
 
     .p-popover-content {
@@ -137,6 +207,30 @@ body.layout-tablet .layout-topbar {
       overflow: auto;
       padding: 0.5rem;
     }
+  }
+
+  body.layout-phone & {
+    position: fixed !important;
+    top: calc(3.85rem + env(safe-area-inset-top, 0px)) !important;
+    bottom: auto !important;
+    left: 1.25rem !important;
+    right: 1.25rem !important;
+    width: auto !important;
+    max-width: calc(100vw - 2.5rem) !important;
+    max-height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem) !important;
+    margin: 0 !important;
+
+    .p-popover-content {
+      max-height: inherit;
+      overflow: auto;
+      padding: 0.5rem;
+    }
+  }
+
+  body.layout-phone.header-bottom & {
+    top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px)) !important;
+    bottom: auto !important;
+    transform: translateY(-100%) !important;
   }
 }
 
@@ -214,6 +308,50 @@ body.layout-tablet .layout-topbar {
 }
 
 .theme-configurator-popover.p-popover {
+  @media (max-width: 767px) {
+    position: fixed !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    top: calc(3.85rem + env(safe-area-inset-top, 0px) + 0.5rem) !important;
+    bottom: auto !important;
+    margin: 0 !important;
+
+    &::before,
+    &::after {
+      display: none !important;
+    }
+  }
+
+  body.layout-phone & {
+    position: fixed !important;
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    top: calc(3.85rem + env(safe-area-inset-top, 0px) + 0.5rem) !important;
+    bottom: auto !important;
+    margin: 0 !important;
+
+    &::before,
+    &::after {
+      display: none !important;
+    }
+  }
+
+  body.header-bottom & {
+    @media (max-width: 767px) {
+      top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px) - 0.5rem) !important;
+      bottom: auto !important;
+      transform: translate(-50%, -100%) !important;
+    }
+  }
+
+  body.layout-phone.header-bottom & {
+    top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px) - 0.5rem) !important;
+    bottom: auto !important;
+    transform: translate(-50%, -100%) !important;
+  }
+
   .p-popover-content {
     width: 18rem;
     max-width: calc(100vw - 1.5rem);
@@ -452,12 +590,15 @@ body.layout-tablet .layout-topbar {
     @include mobile-tablet-fixed-drawer;
     left: auto !important;
     right: 0.5rem !important;
+    max-width: min(85vw, calc(100vw - 3rem)) !important;
   }
 
-  body.layout-tablet & {
+  body.layout-tablet &,
+  body.layout-phone & {
     @include mobile-tablet-fixed-drawer;
     left: auto !important;
     right: 0.5rem !important;
+    max-width: min(85vw, calc(100vw - 3rem)) !important;
   }
 
   background: transparent !important;
@@ -466,6 +607,7 @@ body.layout-tablet .layout-topbar {
 
   .p-popover-content {
     width: var(--bl-filter-panel-width, 16rem);
+    max-width: 100%;
     height: 100% !important;
     max-height: 100% !important;
     display: flex !important;
@@ -492,17 +634,64 @@ body.layout-tablet .layout-topbar {
 }
 
 .mobile-overflow-menu-popover {
+  &::before,
+  &::after {
+    display: none !important;
+  }
+
   @media (max-width: 991px) {
     @include mobile-tablet-fixed-drawer;
   }
 
-  body.layout-tablet & {
+  body.layout-tablet &,
+  body.layout-phone & {
     @include mobile-tablet-fixed-drawer;
   }
 
   @media (max-width: 767px) {
     left: auto !important;
     right: 0.5rem !important;
+  }
+
+  body.layout-phone & {
+    left: auto !important;
+    right: 0.5rem !important;
+  }
+
+  .p-popover-content {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    padding: 0.5rem;
+  }
+
+  .mobile-overflow-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    padding: 0 0.25rem 0.35rem 0.5rem;
+    margin-bottom: 0.25rem;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .mobile-overflow-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-secondary-color);
+  }
+
+  .mobile-menu-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 }
 
@@ -518,7 +707,8 @@ body.layout-tablet .layout-topbar {
     @include mobile-tablet-fixed-drawer;
   }
 
-  body.layout-tablet & {
+  body.layout-tablet &,
+  body.layout-phone & {
     @include mobile-tablet-fixed-drawer;
   }
 

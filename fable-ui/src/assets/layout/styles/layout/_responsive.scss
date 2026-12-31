@@ -117,7 +117,7 @@ body.layout-phone, body.layout-tablet {
 @mixin max-768-styles {
   .layout-wrapper {
     .layout-main-container {
-      padding: 4.4rem 0 0;
+      padding: calc(4.4rem + env(safe-area-inset-top, 0px)) 0 0;
     }
   }
 }
@@ -132,10 +132,25 @@ body.layout-phone {
   @include max-768-styles;
 }
 
-/* Bottom header: swap content padding from top to bottom */
+/* Bottom header: lock root shell to 100dvh so Firefox Android does not leave
+   a ~56px 100lvh root overflow behind inner scrollers, and swap padding to bottom. */
+html:has(body.header-bottom .layout-wrapper) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body.header-bottom:has(.layout-wrapper) {
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
 body.header-bottom {
   .layout-wrapper .layout-main-container {
-    padding: 0 0 calc(3.85rem + env(safe-area-inset-bottom, 0px));
+    top: 0;
+    left: 0;
+    height: 100dvh;
+    padding: env(safe-area-inset-top, 0px) 0 calc(3.85rem + env(safe-area-inset-bottom, 0px));
   }
 
   app-book-browser {
@@ -144,7 +159,7 @@ body.header-bottom {
     .book-browser-main {
       display: grid;
       grid-template-rows: 1fr auto;
-      height: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px));
+      height: calc(100dvh - 3.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 
       /* The @if (bookState$ | async) wrapper div is the second grid child.
          It must fill row 1 and pass height down to .book-state-wrapper. */

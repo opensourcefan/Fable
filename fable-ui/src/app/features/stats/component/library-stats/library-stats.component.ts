@@ -24,6 +24,7 @@ import {AppSettingsService} from '../../../../shared/service/app-settings.servic
 import {StoryArcService} from '../../../story-arc/service/story-arc.service';
 import {StoryArcSummary} from '../../../story-arc/model/story-arc.model';
 import {UrlHelperService} from '../../../../shared/service/url-helper.service';
+import {MobileBackHandle, MobileBackNavigationService} from '../../../../shared/service/mobile-back-navigation.service';
 
 interface ChartConfig {
   id: string;
@@ -64,6 +65,8 @@ export class LibraryStatsComponent implements OnInit, OnDestroy {
   private readonly appSettingsService = inject(AppSettingsService);
   private readonly storyArcService = inject(StoryArcService);
   private readonly urlHelper = inject(UrlHelperService);
+  private readonly mobileBackNavigation = inject(MobileBackNavigationService);
+  private configPanelBackHandle: MobileBackHandle | null = null;
 
   storyArcs$: Observable<StoryArcSummary[]> = this.storyArcService.getStoryArcStats().pipe(
     catchError(() => of([])),
@@ -216,6 +219,8 @@ export class LibraryStatsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.configPanelBackHandle?.release(false);
+    this.configPanelBackHandle = null;
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -269,11 +274,22 @@ export class LibraryStatsComponent implements OnInit, OnDestroy {
   }
 
   public toggleConfigPanel(): void {
-    this.showConfigPanel = !this.showConfigPanel;
+    if (this.showConfigPanel) {
+      this.closeConfigPanel();
+    } else {
+      this.showConfigPanel = true;
+      if (!this.configPanelBackHandle) {
+        this.configPanelBackHandle = this.mobileBackNavigation.register(() => {
+          this.closeConfigPanel();
+        });
+      }
+    }
   }
 
   public closeConfigPanel(): void {
     this.showConfigPanel = false;
+    this.configPanelBackHandle?.release();
+    this.configPanelBackHandle = null;
   }
 
   public toggleChart(chartId: string): void {

@@ -587,3 +587,46 @@ $transition-normal: 200ms ease;
     outline-offset: 2px;
   }
 }
+
+@media (max-width: 768px) {
+  .dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  .tabs-row {
+    justify-content: space-between;
+    padding: 0 8px 0 12px;
+    gap: 4px;
+  }
+
+  .tabs {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .tab {
+    min-width: auto;
+    padding: 14px 12px;
+    white-space: nowrap;
+  }
+
+  .close-btn {
+    position: static;
+    transform: none;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+  }
+
+  .dialog-body {
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}

@@ -180,6 +180,14 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   // Footer visibility (for slideshow progress bar positioning)
   isFooterVisible = false;
+  isHeaderVisible = false;
+  private magnifierTouchDragging = false;
+  private readonly boundTouchMove = (event: TouchEvent): void => {
+    if (!this.isReaderTouchActive) {
+      return;
+    }
+    this.onTouchMove(event);
+  };
 
   // Fullscreen state
   isFullscreen = false;
@@ -235,6 +243,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   // Magnifier
   isMagnifierActive = false;
   @ViewChild('magnifierLens', {static: true}) private magnifierLensRef!: ElementRef<HTMLDivElement>;
+  @ViewChild(CbxHeaderComponent) private cbxHeaderRef?: CbxHeaderComponent;
   @ViewChild('imageContainer') private imageContainerRef?: ElementRef<HTMLDivElement>;
   magnifierZoom: CbxMagnifierZoom = CbxMagnifierZoom.ZOOM_3X;
   magnifierLensSize: CbxMagnifierLensSize = CbxMagnifierLensSize.MEDIUM;
@@ -356,7 +365,12 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
     this.ngZone.runOutsideAngular(() => {
       document.addEventListener('mousemove', this.boundMouseMove, {passive: true});
+      document.addEventListener('touchmove', this.boundTouchMove, {passive: false});
     });
+
+    this.headerService.forceVisible$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(visible => this.isHeaderVisible = visible);
 
     this.footerService.forceVisible$
       .pipe(takeUntil(this.destroy$))
@@ -1444,6 +1458,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
           this.panelModeEnabled = false;
           this.panelEndReached = false;
           this.activePanelIndex = 0;
+          this.dismissPanelNavigationUi();
           this.headerService.updateState({isPanelModeEnabled: false});
           this.syncFooterPanelNavigationState();
         } else if (this.showShortcutsHelp) {
@@ -1760,37 +1775,54 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     this.touchStartTime = Date.now();
     this.touchMoved = false;
     this.touchIsMultiGesture = event.touches.length > 1;
+    this.magnifierTouchDragging = false;
 
     if (event.touches.length > 0) {
-      this.touchStartX = event.touches[0].screenX;
-      this.touchStartY = event.touches[0].screenY;
+      const firstTouch = event.touches[0];
+      this.touchStartX = firstTouch.clientX ?? firstTouch.screenX;
+      this.touchStartY = firstTouch.clientY ?? firstTouch.screenY;
       this.touchEndX = this.touchStartX;
       this.touchEndY = this.touchStartY;
     }
 
     if (event.touches.length === 2) {
+      this.hideMagnifier();
       this.beginPinchGesture(event);
+    } else if (this.isMagnifierActive && event.touches.length === 1) {
+      this.magnifierTouchDragging = true;
+      this.updateMagnifierAtPoint(this.touchStartX, this.touchStartY, true);
     }
   }
 
-  @HostListener('document:touchmove', ['$event'])
   onTouchMove(event: TouchEvent): void {
     if (!this.isReaderTouchActive) {
       return;
     }
 
     if (event.touches.length > 0) {
-      this.touchEndX = event.touches[0].screenX;
-      this.touchEndY = event.touches[0].screenY;
+      const firstTouch = event.touches[0];
+      this.touchEndX = firstTouch.clientX ?? firstTouch.screenX;
+      this.touchEndY = firstTouch.clientY ?? firstTouch.screenY;
       if (Math.abs(this.touchEndX - this.touchStartX) > 8 || Math.abs(this.touchEndY - this.touchStartY) > 8) {
         this.touchMoved = true;
       }
+    }
+
+    if (this.magnifierTouchDragging && event.touches.length === 1) {
+      this.updateMagnifierAtPoint(this.touchEndX, this.touchEndY, true);
+      event.preventDefault();
+      return;
     }
 
     if (event.touches.length !== 2) {
       this.pinchGestureMode = null;
       this.pinchStartDistance = 0;
       return;
+    }
+
+    if (this.magnifierTouchDragging) {
+      this.magnifierTouchDragging = false;
+      this.hideMagnifier();
     }
 
     if (!this.pinchGestureMode) {
@@ -1808,21 +1840,23 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       const centerY = (firstTouch.clientY + secondTouch.clientY) / 2;
 
       if (this.pinchStartDistance > 0) {
-        if (this.pinchGestureMode === 'panel') {
-          this.panelManualZoom = this.clamp(this.pinchStartZoom * (distance / this.pinchStartDistance), 0.6, 3.5);
-          this.panelPanX = this.pinchStartPanX + (centerX - this.pinchStartCenterX);
-          this.panelPanY = this.pinchStartPanY + (centerY - this.pinchStartCenterY);
-          this.applyPanelPanBounds();
-        } else {
-          this.manualPageZoom = this.clamp(
-            this.pinchStartZoom * (distance / this.pinchStartDistance),
-            CbxReaderComponent.MANUAL_PAGE_MIN_ZOOM,
-            CbxReaderComponent.MANUAL_PAGE_MAX_ZOOM
-          );
-          this.manualPagePanX = this.pinchStartPanX + (centerX - this.pinchStartCenterX);
-          this.manualPagePanY = this.pinchStartPanY + (centerY - this.pinchStartCenterY);
-          this.applyManualPagePanBounds();
-        }
+        this.ngZone.run(() => {
+          if (this.pinchGestureMode === 'panel') {
+            this.panelManualZoom = this.clamp(this.pinchStartZoom * (distance / this.pinchStartDistance), 0.6, 3.5);
+            this.panelPanX = this.pinchStartPanX + (centerX - this.pinchStartCenterX);
+            this.panelPanY = this.pinchStartPanY + (centerY - this.pinchStartCenterY);
+            this.applyPanelPanBounds();
+          } else {
+            this.manualPageZoom = this.clamp(
+              this.pinchStartZoom * (distance / this.pinchStartDistance),
+              CbxReaderComponent.MANUAL_PAGE_MIN_ZOOM,
+              CbxReaderComponent.MANUAL_PAGE_MAX_ZOOM
+            );
+            this.manualPagePanX = this.pinchStartPanX + (centerX - this.pinchStartCenterX);
+            this.manualPagePanY = this.pinchStartPanY + (centerY - this.pinchStartCenterY);
+            this.applyManualPagePanBounds();
+          }
+        });
 
         this.touchIsMultiGesture = true;
         this.touchMoved = true;
@@ -1841,9 +1875,17 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     this.pinchGestureMode = null;
     this.pinchStartDistance = 0;
 
+    if (this.magnifierTouchDragging) {
+      this.magnifierTouchDragging = false;
+      this.hideMagnifier();
+      this.suppressImageClick = true;
+      return;
+    }
+
     if (event.changedTouches.length > 0) {
-      this.touchEndX = event.changedTouches[0].screenX;
-      this.touchEndY = event.changedTouches[0].screenY;
+      const changedTouch = event.changedTouches[0];
+      this.touchEndX = changedTouch.clientX ?? changedTouch.screenX;
+      this.touchEndY = changedTouch.clientY ?? changedTouch.screenY;
     }
 
     if (this.touchIsMultiGesture || this.isPanelDragging) {
@@ -1858,6 +1900,19 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     }
 
     this.handleSwipeGesture();
+  }
+
+  @HostListener('document:touchcancel')
+  onTouchCancel(): void {
+    this.isReaderTouchActive = false;
+    this.pinchGestureMode = null;
+    this.pinchStartDistance = 0;
+    this.touchIsMultiGesture = false;
+    this.isPanelDragging = false;
+    if (this.magnifierTouchDragging) {
+      this.magnifierTouchDragging = false;
+      this.hideMagnifier();
+    }
   }
 
   @HostListener('window:resize')
@@ -1921,15 +1976,16 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   private handleSwipeGesture() {
     if (this.scrollMode === CbxScrollMode.INFINITE || this.scrollMode === CbxScrollMode.LONG_STRIP) return;
 
-    if (this.isPanelModeActive) {
+    if (this.isPanelModeActive || this.manualPageZoom > 1.02 || this.fitMode === CbxFitMode.ACTUAL_SIZE) {
       return;
     }
 
-    const delta = this.touchEndX - this.touchStartX;
-    if (Math.abs(delta) >= 50) {
+    const deltaX = this.touchEndX - this.touchStartX;
+    const deltaY = Math.abs(this.touchEndY - this.touchStartY);
+    if (Math.abs(deltaX) >= 50 && Math.abs(deltaX) > deltaY * 1.2) {
       // In RTL mode, swipe directions are reversed
       const isRtl = this.readingDirection === CbxReadingDirection.RTL;
-      const shouldGoNext = isRtl ? delta > 0 : delta < 0;
+      const shouldGoNext = isRtl ? deltaX > 0 : deltaX < 0;
       if (shouldGoNext) { this.nextPage(); } else { this.previousPage(); }
     }
   }
@@ -1977,7 +2033,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   get isMobileViewport(): boolean {
-    return this.screenWidth <= 767;
+    return this.mobileUx.isMobileInteractionMode || this.screenWidth <= 767;
   }
 
   get showMobileJoystick(): boolean {
@@ -2090,6 +2146,9 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
     if (this.panelModeEnabled && this.isMobileViewport) {
       this.revealTouchChrome();
+      this.flashPanelNavigationUi();
+    } else {
+      this.dismissPanelNavigationUi();
     }
   }
 
@@ -2141,14 +2200,14 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
         if (this.panelCount > 0) {
           this.activePanelIndex = 0;
           this.resetPanelPan();
-          this.flashPanelNavigationUi();
+          this.dismissPanelNavigationUi();
           this.syncFooterPanelNavigationState();
           return true;
         }
         if (this.isAtLastPage) {
           this.panelEndReached = true;
           this.resetPanelPan();
-          this.flashPanelNavigationUi();
+          this.dismissPanelNavigationUi();
           this.syncFooterPanelNavigationState();
           return true;
         }
@@ -2158,7 +2217,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       if (this.activePanelIndex < maxPanelIndex) {
         this.activePanelIndex++;
         this.resetPanelPan();
-        this.flashPanelNavigationUi();
+        this.dismissPanelNavigationUi();
         this.syncFooterPanelNavigationState();
         return true;
       }
@@ -2167,7 +2226,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
         this.activePanelIndex = -1;
         this.panelEndReached = true;
         this.resetPanelPan();
-        this.flashPanelNavigationUi();
+        this.dismissPanelNavigationUi();
         this.syncFooterPanelNavigationState();
         return true;
       }
@@ -2179,7 +2238,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       if (this.panelCount > 0) {
         this.activePanelIndex = this.panelCount - 1;
         this.resetPanelPan();
-        this.flashPanelNavigationUi();
+        this.dismissPanelNavigationUi();
         this.syncFooterPanelNavigationState();
         return true;
       }
@@ -2194,7 +2253,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     if (this.activePanelIndex > 0) {
       this.activePanelIndex--;
       this.resetPanelPan();
-      this.flashPanelNavigationUi();
+      this.dismissPanelNavigationUi();
       this.syncFooterPanelNavigationState();
       return true;
     }
@@ -3071,13 +3130,17 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private updateMagnifier(event: MouseEvent): void {
+    this.updateMagnifierAtPoint(event.clientX, event.clientY, false);
+  }
+
+  private updateMagnifierAtPoint(clientX: number, clientY: number, isTouch = false): void {
     const el = this.magnifierLensRef?.nativeElement;
     if (!el) return;
 
     const lensSize = this.magnifierLensSize as number;
     const zoom = this.magnifierZoom as number;
 
-    const target = document.elementFromPoint(event.clientX, event.clientY);
+    const target = document.elementFromPoint(clientX, clientY);
     if (!(target instanceof HTMLImageElement) || !target.classList.contains('page-image')) {
       el.style.display = 'none';
       return;
@@ -3095,8 +3158,8 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     const imgOffsetX = (imgRect.width - renderedWidth) / 2;
     const imgOffsetY = (imgRect.height - renderedHeight) / 2;
 
-    const relX = (event.clientX - imgRect.left - imgOffsetX) / renderedWidth;
-    const relY = (event.clientY - imgRect.top - imgOffsetY) / renderedHeight;
+    const relX = (clientX - imgRect.left - imgOffsetX) / renderedWidth;
+    const relY = (clientY - imgRect.top - imgOffsetY) / renderedHeight;
 
     if (relX < 0 || relX > 1 || relY < 0 || relY > 1) {
       el.style.display = 'none';
@@ -3104,18 +3167,33 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     }
 
     const maxWidth = Math.max(120, window.innerWidth - 16);
-    const maxHeight = Math.max(100, window.innerHeight - 16);
+    const maxHeight = isTouch
+      ? Math.max(100, Math.min(window.innerHeight - 16, Math.round(window.innerHeight * 0.3)))
+      : Math.max(100, window.innerHeight - 16);
     const lensWidth = Math.min(Math.round(lensSize * 1.75), maxWidth);
     const lensHeight = Math.min(Math.round(lensSize * 1.1), maxHeight);
-    const lensLeft = this.clamp(event.clientX - lensWidth / 2, 8, Math.max(8, window.innerWidth - lensWidth - 8));
-    const lensTop = this.clamp(event.clientY - lensHeight / 2, 8, Math.max(8, window.innerHeight - lensHeight - 8));
-    const pointerOffsetX = event.clientX - lensLeft;
-    const pointerOffsetY = event.clientY - lensTop;
+    const lensLeft = this.clamp(clientX - lensWidth / 2, 8, Math.max(8, window.innerWidth - lensWidth - 8));
+    let lensTop: number;
+    let focusOffsetX: number;
+    let focusOffsetY: number;
+
+    if (isTouch) {
+      // Float the lens smoothly above the finger and clamp gently at the top edge
+      // (never jump/flip below the finger when reaching the top of a comic page).
+      const maxTop = Math.max(8, window.innerHeight - lensHeight - 8);
+      lensTop = this.clamp(clientY - lensHeight - 24, 8, maxTop);
+      focusOffsetX = lensWidth / 2;
+      focusOffsetY = lensHeight / 2;
+    } else {
+      lensTop = this.clamp(clientY - lensHeight / 2, 8, Math.max(8, window.innerHeight - lensHeight - 8));
+      focusOffsetX = clientX - lensLeft;
+      focusOffsetY = clientY - lensTop;
+    }
 
     const bgWidth = renderedWidth * zoom;
     const bgHeight = renderedHeight * zoom;
-    const bgPosX = -(relX * bgWidth - pointerOffsetX);
-    const bgPosY = -(relY * bgHeight - pointerOffsetY);
+    const bgPosX = -(relX * bgWidth - focusOffsetX);
+    const bgPosY = -(relY * bgHeight - focusOffsetY);
 
     el.style.display = 'block';
     el.style.width = `${lensWidth}px`;
@@ -3145,6 +3223,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
   ngOnDestroy(): void {
     document.removeEventListener('mousemove', this.boundMouseMove);
+    document.removeEventListener('touchmove', this.boundTouchMove);
     this.flushPendingProgressSave();
     this.unlockReaderBrowserZoomIfNeeded();
     this.removeFullscreenChangeListener?.();
@@ -3227,13 +3306,11 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
     if (this.touchEndX <= leftEdgeLimit) {
       if (this.readingDirection === CbxReadingDirection.RTL) { this.nextPage(); } else { this.previousPage(); }
-      this.revealTouchChrome();
       return true;
     }
 
     if (this.touchEndX >= rightEdgeLimit) {
       if (this.readingDirection === CbxReadingDirection.RTL) { this.previousPage(); } else { this.nextPage(); }
-      this.revealTouchChrome();
       return true;
     }
 
@@ -3248,6 +3325,15 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
     this.flashPanelTouchZones();
     this.flashMobilePanelOverview();
+  }
+
+  private dismissPanelNavigationUi(): void {
+    this.showPanelTouchZones = false;
+    this.showMobilePanelOverview = false;
+    this.clearReaderTimeout(this.panelTouchHintTimeout);
+    this.panelTouchHintTimeout = null;
+    this.clearReaderTimeout(this.mobilePanelOverviewTimeout);
+    this.mobilePanelOverviewTimeout = null;
   }
 
   private flashPanelTouchZones(): void {
@@ -3285,7 +3371,14 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     this.footerService.setForceVisible(true);
     this.clearReaderTimeout(this.touchChromeTimeout);
     this.touchChromeTimeout = setTimeout(() => {
-      if (!this.isHeaderFooterPinned) {
+      if (
+        !this.isHeaderFooterPinned
+        && !this.showQuickSettings
+        && !this.sidebarService.isOpen
+        && !this.showNoteDialog
+        && !this.showShortcutsHelp
+        && !this.cbxHeaderRef?.hasOpenMenu
+      ) {
         this.headerService.setForceVisible(false);
         this.footerService.setForceVisible(false);
       }

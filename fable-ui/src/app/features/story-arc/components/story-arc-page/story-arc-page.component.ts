@@ -11,6 +11,7 @@ import {TieredMenu} from 'primeng/tieredmenu';
 import {Dialog} from 'primeng/dialog';
 import {Subscription} from 'rxjs';
 import {MobileUxService} from '../../../../core/services/mobile-ux.service';
+import {MobileBackHandle, MobileBackNavigationService} from '../../../../shared/service/mobile-back-navigation.service';
 import {DialogLauncherService} from '../../../../shared/services/dialog-launcher.service';
 
 import {StoryArcService} from '../../service/story-arc.service';
@@ -64,6 +65,7 @@ export class StoryArcPageComponent implements OnInit, OnDestroy {
   private readStatusHelper = inject(ReadStatusHelper);
   private dialogLauncher = inject(DialogLauncherService);
   private mobileUx = inject(MobileUxService);
+  private mobileBackNavigation = inject(MobileBackNavigationService);
   private cdr = inject(ChangeDetectorRef);
 
   private toastError(summary: string, detail: string): void {
@@ -88,7 +90,7 @@ export class StoryArcPageComponent implements OnInit, OnDestroy {
   /** Mobile summary dialog state */
   isMobile = false;
   summaryDialogVisible = false;
-  private hasPushedHistoryState = false;
+  private summaryDialogBackHandle: MobileBackHandle | null = null;
   private mobileSub?: Subscription;
   /** One-shot flag from Story Arcs "New Story Arc" create navigation. */
   private pendingStartInEditMode = false;
@@ -159,29 +161,19 @@ export class StoryArcPageComponent implements OnInit, OnDestroy {
     });
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('popstate', this.onPopState);
       document.addEventListener('pointerdown', this.onDocumentPointerDownCapture, true);
     }
   }
 
   ngOnDestroy(): void {
     this.mobileSub?.unsubscribe();
+    this.summaryDialogBackHandle?.release(false);
+    this.summaryDialogBackHandle = null;
     this.clearEditFieldTimers();
     if (typeof window !== 'undefined') {
-      window.removeEventListener('popstate', this.onPopState);
       document.removeEventListener('pointerdown', this.onDocumentPointerDownCapture, true);
-      this.hasPushedHistoryState = false;
     }
   }
-
-  /** Handles Android back gesture / browser back button to close the summary dialog. */
-  private onPopState = (): void => {
-    if (this.summaryDialogVisible) {
-      this.hasPushedHistoryState = false;
-      this.summaryDialogVisible = false;
-      this.cdr.markForCheck();
-    }
-  };
 
   /**
    * Capture-phase: swallow desktop-touch ghost taps that would hit sibling
@@ -522,10 +514,12 @@ export class StoryArcPageComponent implements OnInit, OnDestroy {
   /** Opens the full-screen summary dialog on mobile. */
   openSummaryDialog(): void {
     this.summaryDialogVisible = true;
-    // Push a history state so the Android back button can close the dialog
-    if (typeof window !== 'undefined') {
-      this.hasPushedHistoryState = true;
-      window.history.pushState({ summaryDialogOpen: true }, '');
+    if (!this.summaryDialogBackHandle) {
+      this.summaryDialogBackHandle = this.mobileBackNavigation.register(() => {
+        this.summaryDialogVisible = false;
+        this.summaryDialogBackHandle = null;
+        this.cdr.markForCheck();
+      });
     }
     this.cdr.markForCheck();
   }
@@ -533,18 +527,15 @@ export class StoryArcPageComponent implements OnInit, OnDestroy {
   /** Closes the summary dialog. */
   closeSummaryDialog(): void {
     this.summaryDialogVisible = false;
+    this.summaryDialogBackHandle?.release();
+    this.summaryDialogBackHandle = null;
     this.cdr.markForCheck();
   }
 
-  /** Handles dialog hide (dismissable mask, back gesture, or popstate). */
+  /** Handles dialog hide (dismissable mask or programmatic close). */
   onSummaryDialogHide(): void {
-    // Pop the history state only if closed via UI action (not popstate event)
-    if (this.hasPushedHistoryState) {
-      this.hasPushedHistoryState = false;
-      if (typeof window !== 'undefined') {
-        window.history.back();
-      }
-    }
+    this.summaryDialogBackHandle?.release();
+    this.summaryDialogBackHandle = null;
     this.cdr.markForCheck();
   }
 

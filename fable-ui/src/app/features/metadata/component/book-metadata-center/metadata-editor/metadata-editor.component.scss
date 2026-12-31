@@ -78,9 +78,10 @@ label {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
   animation: fadeIn 0.3s ease-in;
 
-  @media (min-width: 768px) {
+  @media (min-width: 1024px) {
     min-width: 60rem;
   }
 }
@@ -103,11 +104,12 @@ label {
 .form-content {
   display: flex;
   flex-direction: column;
-  flex-grow: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  height: 72.5dvh;
 
-  @media (min-width: 768px) {
+  @media (min-width: 769px) {
+    height: 72.5dvh;
     padding: 0.5rem;
   }
 }

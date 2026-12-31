@@ -38,7 +38,7 @@ $border-color: rgba(255, 255, 255, 0.1);
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100vh;
+  height: 100dvh;
   @include gradient-bg;
   gap: 1rem;
 
@@ -56,7 +56,7 @@ $border-color: rgba(255, 255, 255, 0.1);
 .audiobook-player {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh;
   @include gradient-bg;
   color: $text-primary;
   overflow: hidden;
@@ -82,7 +82,7 @@ $border-color: rgba(255, 255, 255, 0.1);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 1.5rem;
+  padding: calc(1rem + env(safe-area-inset-top, 0px)) calc(1.5rem + env(safe-area-inset-right, 0px)) 1rem calc(1.5rem + env(safe-area-inset-left, 0px));
   background: rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(20px);
   border-bottom: 1px solid $border-color;
@@ -137,7 +137,7 @@ $border-color: rgba(255, 255, 255, 0.1);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 2rem 1.5rem;
+  padding: 2rem calc(1.5rem + env(safe-area-inset-right, 0px)) calc(2rem + env(safe-area-inset-bottom, 0px)) calc(1.5rem + env(safe-area-inset-left, 0px));
   overflow-y: auto;
   gap: 1.5rem;
   position: relative;
@@ -244,19 +244,36 @@ $border-color: rgba(255, 255, 255, 0.1);
 
   .progress-bar-wrapper {
     position: relative;
-    height: 8px;
-    background: rgba(255, 255, 255, 0.1);
+    height: 32px;
+    display: flex;
+    align-items: center;
+    background: transparent;
     border-radius: 4px;
     overflow: visible;
 
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 8px;
+      transform: translateY(-50%);
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
     .buffered-bar {
       position: absolute;
-      top: 0;
+      top: 50%;
       left: 0;
-      height: 100%;
+      height: 8px;
+      transform: translateY(-50%);
       background: rgba(255, 255, 255, 0.15);
       border-radius: 4px;
       transition: width 0.3s ease;
+      pointer-events: none;
     }
 
     ::ng-deep .progress-slider {
@@ -562,6 +579,8 @@ $border-color: rgba(255, 255, 255, 0.1);
   left: 0;
   bottom: 0;
   width: min(320px, 92vw);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: linear-gradient(180deg, $bg-tertiary 0%, $bg-secondary 100%);
   border-right: 1px solid color-mix(in srgb, var(--accent-color) 20%, transparent);
   z-index: 12001;
@@ -579,7 +598,7 @@ $border-color: rgba(255, 255, 255, 0.1);
     align-items: flex-start;
     justify-content: space-between;
     gap: 0.75rem;
-    padding: 1rem 1rem 0.75rem;
+    padding: calc(1rem + env(safe-area-inset-top, 0px)) 1rem 0.75rem;
     border-bottom: 1px solid $border-color;
     background: rgba(0, 0, 0, 0.2);
 
@@ -819,13 +838,26 @@ $border-color: rgba(255, 255, 255, 0.1);
 
 // Responsive adjustments
 @media (max-width: 768px) {
+  .reader-header {
+    padding: calc(0.75rem + env(safe-area-inset-top, 0px)) calc(0.75rem + env(safe-area-inset-right, 0px)) 0.75rem calc(0.75rem + env(safe-area-inset-left, 0px));
+  }
+
   .reader-main {
-    padding: 1rem;
+    padding: 1rem calc(1rem + env(safe-area-inset-right, 0px)) calc(1rem + env(safe-area-inset-bottom, 0px)) calc(1rem + env(safe-area-inset-left, 0px));
     gap: 1rem;
   }
 
   .cover-container {
-    max-width: min(360px, 35vh);
+    max-width: min(360px, 35dvh);
+  }
+
+  .progress-container .progress-bar-wrapper {
+    height: 36px;
+
+    ::ng-deep .progress-slider .p-slider .p-slider-handle {
+      width: 24px;
+      height: 24px;
+    }
   }
 
   .secondary-controls {
@@ -901,13 +933,41 @@ $border-color: rgba(255, 255, 255, 0.1);
   }
 
   .track-info,
-  .progress-container,
   .playback-controls,
   .secondary-controls {
     width: auto;
   }
 
+  .progress-container {
+    width: 100%;
+    max-width: 460px;
+  }
+
   .audio-details {
     flex-direction: row;
+  }
+}
+
+@media (max-width: 400px) {
+  .speed-control {
+    max-width: 100%;
+
+    ::ng-deep .p-selectbutton {
+      display: flex;
+      flex-wrap: nowrap;
+
+      .p-button {
+        padding: 0.4rem 0.5rem;
+        font-size: 0.75rem;
+      }
+    }
+  }
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 768px) {
+  .bookmark-item ::ng-deep .p-button {
+    opacity: 1;
+    min-width: 36px;
+    min-height: 36px;
   }
 }

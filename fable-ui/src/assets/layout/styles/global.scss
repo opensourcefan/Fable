@@ -8,18 +8,25 @@
 // Dialog Base Styles
 // =============================================================================
 
-.p-dialog {
+.p-dialog:not(.dialog-full):not(.ai-search-dialog):not(.p-confirmdialog) {
   @media (max-width: 768px) {
     width: 95vw !important;
     max-width: 95vw !important;
-    max-height: 95svh !important;
+    max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 
 .p-dialog-mask {
   @media (max-width: 768px) {
     align-items: flex-start !important;
-    padding-top: 2rem;
+    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+    overflow-y: auto;
+
+    &:has(> .dialog-full),
+    &:has(> .ai-search-dialog) {
+      padding-top: 0 !important;
+      overflow-y: hidden;
+    }
   }
 }
 
@@ -88,6 +95,9 @@
     max-height: 100dvh;
     margin: 0;
     border-radius: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-sizing: border-box;
 
     .p-dialog-content {
       padding-bottom: 0;
@@ -199,5 +209,17 @@
     overflow: visible;
     padding: 0.75rem;
   }
+
+  .book-searcher-container {
+    margin-left: 0;
+  }
+
+  .search-dropdown {
+    max-height: calc(100dvh - 10rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+}
+
+body.header-bottom .mobile-search-dialog.p-dialog .search-dropdown {
+  max-height: calc(100dvh - 13.85rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
 }
 

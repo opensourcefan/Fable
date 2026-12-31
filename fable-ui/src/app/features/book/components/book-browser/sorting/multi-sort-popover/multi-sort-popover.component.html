@@ -2,6 +2,13 @@
 <div class="multi-sort-container" (focusout)="onContainerFocusOut($event)">
   <div class="multi-sort-header">
     <span class="header-title">{{ t('sortOrder') }}</span>
+    <button
+      type="button"
+      class="multi-sort-close-btn"
+      (click)="closePopover()"
+      aria-label="Close">
+      <i class="pi pi-times" aria-hidden="true"></i>
+    </button>
   </div>
 
   <div

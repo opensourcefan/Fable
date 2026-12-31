@@ -18,9 +18,17 @@ import {BookState} from '../../model/state/book-state.model';
     <div class="dir-mobile-panel">
       <div class="dir-mobile-panel__close-header">
         <span class="dir-mobile-panel__close-title">Folders</span>
-        <button type="button" class="dir-mobile-panel__close-btn" (click)="panelClose.emit()" aria-label="Close">
-          <i class="pi pi-times"></i>
-        </button>
+        <div class="dir-mobile-panel__header-actions">
+          @if (selectedPath !== null) {
+            <button type="button" class="dir-mobile-panel__clear-btn" (click)="clearDirectoryFilter()" aria-label="Clear folder filter">
+              <i class="pi pi-undo" aria-hidden="true"></i>
+              <span>Clear</span>
+            </button>
+          }
+          <button type="button" class="dir-mobile-panel__close-btn" (click)="panelClose.emit()" aria-label="Close">
+            <i class="pi pi-times"></i>
+          </button>
+        </div>
       </div>
       @if (loading) {
         <div class="dir-mobile-panel__loading">
@@ -111,6 +119,29 @@ import {BookState} from '../../model/state/book-state.model';
       font-weight: 600;
       font-size: 1rem;
       color: var(--p-text-color);
+    }
+    .dir-mobile-panel__header-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .dir-mobile-panel__clear-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      min-height: 32px;
+      padding: 0 0.55rem;
+      border: 1px solid var(--p-content-border-color);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--p-primary-color);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      i {
+        font-size: 0.78rem;
+      }
     }
     .dir-mobile-panel__close-btn {
       background: transparent;
@@ -272,6 +303,16 @@ export class DirectoryMobilePanelComponent implements OnInit, OnDestroy {
     this.destroy$.next();
     this.destroy$.complete();
     this.loadSubscription?.unsubscribe();
+  }
+
+  clearDirectoryFilter(): void {
+    const scopeKey = this.filterService.getScopeKeyFromUrl(this.router.url);
+    if (scopeKey) {
+      this.filterService.clearScope(scopeKey);
+    } else {
+      this.filterService.clear();
+    }
+    this.panelClose.emit();
   }
 
   onNodeSelected(event: {libraryPathId: number; fileSubPath: string}): void {

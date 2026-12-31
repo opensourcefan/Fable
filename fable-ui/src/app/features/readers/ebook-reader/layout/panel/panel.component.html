@@ -1,6 +1,6 @@
 <ng-container *transloco="let t; prefix: 'readerEbook.panel'">
 @if (isOpen) {
-  <div class="sidebar-overlay" tabindex="0" (keydown.enter)="onOverlayDismiss()" (pointerdown)="onOverlayDismiss($event)" (click)="onOverlayDismiss($event)" [class.closing]="closing">
+  <div class="sidebar-overlay" tabindex="0" (keydown.enter)="onOverlayDismiss()" (keydown.escape)="onOverlayDismiss()" (pointerdown)="onOverlayDismiss($event)" (click)="onOverlayDismiss($event)" [class.closing]="closing">
     <aside class="sidebar" tabindex="0" (keydown)="$event.stopPropagation()" (pointerdown)="$event.stopPropagation()" (click)="$event.stopPropagation()" [class.closing]="closing">
       <!-- Header -->
       <header class="sidebar-header">
@@ -11,6 +11,9 @@
             {{ t('notesTitle') }}
           }
         </h2>
+        <button type="button" class="close-btn" (click)="onOverlayDismiss()" aria-label="Close">
+          <app-reader-icon name="close" [size]="18"></app-reader-icon>
+        </button>
       </header>
 
       <!-- Tab navigation -->

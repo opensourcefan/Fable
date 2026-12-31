@@ -138,6 +138,7 @@ export class AuthorBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   screenWidth = window.innerWidth;
   selectedCount = 0;
   isCheckboxEnabled = false;
+  mobileSelectMode = false;
   thumbnailCacheBusters = new Map<number, number>();
 
   private readonly gridItemCountSig = signal(0);
@@ -154,21 +155,30 @@ export class AuthorBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
   }));
 
   get isMobile(): boolean {
-    return this.screenWidth <= 767;
+    return this.mobileUx.isPhone || this.screenWidth <= 767;
+  }
+
+  toggleMobileSelectMode(): void {
+    this.mobileSelectMode = !this.mobileSelectMode;
+    if (!this.mobileSelectMode && this.selectedCount > 0) {
+      this.deselectAllAuthors();
+    }
+    this.cdr.markForCheck();
   }
 
   get cardWidth(): number {
-    const base = this.isMobile
-      ? AuthorBrowserComponent.MOBILE_BASE_WIDTH
-      : AuthorBrowserComponent.BASE_WIDTH;
-    return Math.round(base * this.authorScaleService.scaleFactor);
+    if (this.isMobile) {
+      const twoColFit = Math.max(120, Math.floor((this.screenWidth - 40) / 2));
+      return Math.min(AuthorBrowserComponent.MOBILE_BASE_WIDTH, twoColFit);
+    }
+    return Math.round(AuthorBrowserComponent.BASE_WIDTH * this.authorScaleService.scaleFactor);
   }
 
   get cardHeight(): number {
-    const base = this.isMobile
-      ? AuthorBrowserComponent.MOBILE_BASE_HEIGHT
-      : AuthorBrowserComponent.BASE_HEIGHT;
-    return Math.round(base * this.authorScaleService.scaleFactor);
+    if (this.isMobile) {
+      return Math.round(this.cardWidth * (AuthorBrowserComponent.MOBILE_BASE_HEIGHT / AuthorBrowserComponent.MOBILE_BASE_WIDTH));
+    }
+    return Math.round(AuthorBrowserComponent.BASE_HEIGHT * this.authorScaleService.scaleFactor);
   }
 
   get gridColumnMinWidth(): string {
@@ -352,8 +362,16 @@ export class AuthorBrowserComponent implements OnInit, AfterViewInit, OnDestroy 
     this.setupScrollPositionTracking();
   }
 
+  @ViewChild('displaySettingsPopover') displaySettingsPopover?: Popover;
+  @ViewChild('filterPopover') filterPopover?: Popover;
+
   ngAfterViewInit(): void {
     this.updateVirtualGridDomBindings();
+  }
+
+  onRouteDetached(): void {
+    this.displaySettingsPopover?.hide();
+    this.filterPopover?.hide();
   }
 
   ngOnDestroy(): void {

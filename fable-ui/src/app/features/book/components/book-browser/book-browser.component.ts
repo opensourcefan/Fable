@@ -697,7 +697,7 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
     this.sidebarFilterTogglePrefService.mobileFilterToggle$
       .pipe(takeUntil(this.destroy$))
       .subscribe((event: MouseEvent) => {
-        if (!this.showFilterAsPopover) {
+        if (!this.isRouteAttached || !this.showFilterAsPopover) {
           return;
         }
         this.toggleMobileRightSidebar(event);
@@ -734,6 +734,8 @@ export class BookBrowserComponent implements OnInit, AfterViewInit, OnDestroy {
 
   onRouteDetached(): void {
     this.isRouteAttached = false;
+    this.forceCloseMobileRightSidebar?.(false);
+    this.forceCloseHeaderPopovers?.(false);
     this.stopAiStatusPolling?.();
     this.bookStateSubscription?.unsubscribe();
     this.bookStateSubscription = undefined;

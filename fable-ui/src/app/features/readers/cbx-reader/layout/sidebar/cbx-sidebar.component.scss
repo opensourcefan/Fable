@@ -31,7 +31,11 @@ $transition-normal: 200ms ease;
   top: 0;
   left: 0;
   bottom: 0;
-  width: $sidebar-width;
+  width: min($sidebar-width, 90vw);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  box-sizing: border-box;
   background: $sidebar-bg;
   display: flex;
   flex-direction: column;
@@ -65,10 +69,33 @@ $transition-normal: 200ms ease;
 
 .book-meta {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   justify-content: center;
   min-width: 0;
   gap: 6px;
+}
+
+.sidebar-close-btn {
+  align-self: flex-start;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: $text-secondary;
+  cursor: pointer;
+
+  &:hover {
+    background: $hover-bg;
+    color: $text-primary;
+  }
 }
 
 .book-title {
@@ -450,6 +477,21 @@ $transition-normal: 200ms ease;
 .list-item:hover .edit-btn,
 .list-item:hover .delete-btn {
   opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 768px) {
+  .action-buttons,
+  .edit-btn,
+  .delete-btn {
+    opacity: 1;
+  }
+
+  .edit-btn,
+  .delete-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+  }
 }
 
 .edit-btn:hover {

@@ -77,7 +77,7 @@
       }
 
       @if (activeMobileViewerBook; as viewerBook) {
-        <div class="physical-mobile-viewer-backdrop">
+        <div class="physical-mobile-viewer-backdrop" tabindex="-1" (click)="onViewerBackdropClick($event)" (keydown.escape)="closeMobileBookViewer()">
           <section class="physical-mobile-viewer"
                    role="dialog"
                    aria-modal="false"
@@ -87,6 +87,13 @@
                    (touchend)="onViewerTouchEnd($event)"
                    (touchcancel)="onViewerTouchCancel()">
             <div class="physical-mobile-viewer-cover-shell">
+              <button type="button"
+                      class="physical-mobile-viewer-close-button"
+                      (click)="closeMobileBookViewer()"
+                      aria-label="Close preview">
+                <i class="pi pi-times" aria-hidden="true"></i>
+              </button>
+
               <img class="physical-mobile-viewer-cover"
                    [src]="getViewerCoverUrl(viewerBook)"
                    [alt]="getViewerTitle(viewerBook)" />

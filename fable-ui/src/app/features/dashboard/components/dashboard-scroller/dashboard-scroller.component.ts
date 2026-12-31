@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, Component, ElementRef, Input, OnInit, ViewChild, inject, OnDestroy} from '@angular/core';
+import {ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, Input, OnInit, ViewChild, inject, OnDestroy} from '@angular/core';
 import {BookCardComponent} from '../../../book/components/book-browser/book-card/book-card.component';
 import {InfiniteScrollDirective} from 'ngx-infinite-scroll';
 import {NgClass} from '@angular/common';
@@ -47,12 +47,14 @@ export class DashboardScrollerComponent implements OnInit, OnDestroy {
   public bookCardOverlayPreferenceService = inject(BookCardOverlayPreferenceService);
   private readonly localStorageService = inject(LocalStorageService);
   private readonly mobileUx = inject(MobileUxService);
+  private readonly cdr = inject(ChangeDetectorRef);
   private resizeSub?: Subscription;
 
   ngOnInit(): void {
     this.loadTitleRowsPreference();
     this.resizeSub = this.mobileUx.screenWidth$.subscribe(width => {
       this.screenWidth = width;
+      this.cdr.markForCheck();
     });
   }
 
@@ -61,7 +63,7 @@ export class DashboardScrollerComponent implements OnInit, OnDestroy {
   }
 
   get titleRowsForViewport(): number {
-    return this.screenWidth <= this.MOBILE_BREAKPOINT ? this.mobileTitleRows : this.desktopTitleRows;
+    return (this.mobileUx.isPhone || this.screenWidth <= this.MOBILE_BREAKPOINT) ? this.mobileTitleRows : this.desktopTitleRows;
   }
 
   get forceEbookMode(): boolean {

@@ -71,8 +71,41 @@
   margin-right: 0;
 }
 
+.filter-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
 .filter-title {
   font-weight: 600;
+}
+
+.filter-mobile-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--p-text-muted-color);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ground-background);
+    color: var(--text-color);
+  }
+
+  i {
+    font-size: 0.95rem;
+  }
 }
 
 .filter-mode-buttons {

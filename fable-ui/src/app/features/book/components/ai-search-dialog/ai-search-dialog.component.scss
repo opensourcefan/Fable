@@ -933,7 +933,7 @@
 
       .p-dialog-header {
         border-radius: 0 !important;
-        padding: 0.75rem 1rem !important;
+        padding: calc(0.75rem + env(safe-area-inset-top, 0px)) 1rem 0.75rem !important;
       }
 
       .p-dialog-content {

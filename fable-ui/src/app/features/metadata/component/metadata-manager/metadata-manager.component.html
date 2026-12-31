@@ -27,7 +27,7 @@
   </div>
 
   <div class="settings-content">
-    <p-tabs [(value)]="activeTab">
+    <p-tabs [(value)]="activeTab" scrollable>
       <p-tablist>
         @for (tab of tabConfigs; track tab.type) {
           <p-tab [value]="tab.type">

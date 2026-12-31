@@ -31,7 +31,9 @@ $transition-normal: 200ms ease;
   top: 0;
   right: 0;
   bottom: 0;
-  width: $sidebar-width;
+  width: min(#{$sidebar-width}, 90vw);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: $sidebar-bg;
   display: flex;
   flex-direction: column;
@@ -49,9 +51,32 @@ $transition-normal: 200ms ease;
 .sidebar-header {
   display: flex;
   align-items: center;
-  padding: 20px 16px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 12px 16px 16px;
   border-bottom: 1px solid $border-color;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%);
+}
+
+.close-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: $text-secondary;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background $transition-fast, color $transition-fast;
+
+  &:hover {
+    background: $hover-bg;
+    color: $text-primary;
+  }
 }
 
 .sidebar-title {
@@ -540,4 +565,23 @@ $transition-normal: 200ms ease;
 @keyframes slideOutRight {
   from { transform: translateX(0); }
   to { transform: translateX(100%); }
+}
+
+@media (hover: none), (pointer: coarse), (max-width: 768px) {
+  .action-buttons,
+  .delete-btn {
+    opacity: 1;
+  }
+
+  .edit-btn,
+  .delete-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .notes-search-wrapper .clear-btn,
+  .search-input-wrapper .clear-btn {
+    width: 32px;
+    height: 32px;
+  }
 }

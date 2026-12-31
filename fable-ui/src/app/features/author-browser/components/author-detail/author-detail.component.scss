@@ -9,6 +9,10 @@
   }
 }
 
+:host-context(body.header-bottom) .tabpanels-responsive {
+  height: calc(100dvh - 7.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
 .author-wrapper {
   position: relative;
   border-radius: 0.75rem;
@@ -173,6 +177,10 @@
   height: calc(100dvh - 22rem);
   box-sizing: border-box;
   overflow-y: auto;
+
+  @media (max-width: 768px) {
+    height: max(55dvh, calc(100dvh - 16rem));
+  }
 }
 
 .virtual-grid {

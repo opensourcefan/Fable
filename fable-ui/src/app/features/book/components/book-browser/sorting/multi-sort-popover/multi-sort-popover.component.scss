@@ -25,6 +25,36 @@
   color: var(--text-color);
 }
 
+.multi-sort-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary-color);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background-color: var(--ground-background);
+    color: var(--text-color);
+  }
+
+  i {
+    font-size: 0.9rem;
+  }
+
+  @media (max-width: 768px) {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+  }
+}
+
 .sort-criteria-list {
   display: flex;
   flex-direction: column;

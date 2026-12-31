@@ -135,11 +135,23 @@ export class AuthorDetailComponent implements OnInit, AfterViewInit, AfterViewCh
   authorBooks$!: Observable<Book[]>;
 
   get currentCardSize() {
-    return this.coverScalePreferenceService.currentCardSize;
+    const base = this.coverScalePreferenceService.currentCardSize;
+    if (!this.isMobile) {
+      return base;
+    }
+    const maxTwoColWidth = Math.max(120, Math.floor((this.screenWidth - 40) / 2));
+    if (base.width <= maxTwoColWidth) {
+      return base;
+    }
+    const ratio = base.height / base.width;
+    return {
+      width: maxTwoColWidth,
+      height: Math.round(maxTwoColWidth * ratio)
+    };
   }
 
   get isMobile(): boolean {
-    return this.screenWidth <= 767;
+    return this.mobileUx.isPhone || this.screenWidth <= 767;
   }
 
   get photoUrl(): string {
@@ -165,6 +177,9 @@ export class AuthorDetailComponent implements OnInit, AfterViewInit, AfterViewCh
     }
     this.loadAuthor(authorId);
 
+    this.cardWidthSig.set(this.currentCardSize.width);
+    this.cardHeightSig.set(this.currentCardSize.height);
+    this.gapSig.set(this.isMobile ? this.GRID_GAP_MOBILE : this.GRID_GAP_DESKTOP);
     this.resizeSub = this.mobileUx.screenWidth$.subscribe(width => {
       this.screenWidth = width;
       this.cardWidthSig.set(this.currentCardSize.width);

@@ -3,8 +3,9 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 38px;
-  padding: 0 12px;
+  height: calc(38px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -16,7 +17,7 @@
   color: #ffffff;
   opacity: 1;
   pointer-events: auto;
-  transform: translateY(0);
+  transform: none;
   transition: opacity 0.25s ease-out, transform 0.25s ease-out;
 
   &:not(.visible) {
@@ -401,7 +402,7 @@
 
 @media (max-width: 768px) {
   .cbx-header {
-    padding: 0 4px;
+    padding: env(safe-area-inset-top, 0px) max(4px, env(safe-area-inset-right, 0px)) 0 max(4px, env(safe-area-inset-left, 0px));
 
     .book-title {
       display: none;

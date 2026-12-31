@@ -11,6 +11,10 @@
   }
 }
 
+:host-context(body.header-bottom) .tabpanels-responsive {
+  height: calc(100dvh - 7.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
 .series-wrapper {
   position: relative;
   border-radius: 0.75rem;
@@ -845,6 +849,13 @@
     right: 0;
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
   }
+
+  :host-context(body.header-bottom) & {
+    top: calc(100dvh - 3.85rem - env(safe-area-inset-bottom, 0px));
+    bottom: auto;
+    transform: translateY(-100%);
+    padding-bottom: 0.5rem;
+  }
 }
 
 .footer-content {
@@ -858,6 +869,11 @@
   padding-left: 0.5rem;
   width: 25%;
   flex-shrink: 0;
+
+  @media (max-width: 768px) {
+    width: auto;
+    padding-left: 0.25rem;
+  }
 }
 
 .footer-center {
@@ -867,11 +883,21 @@
   // Phone issue correction (§10.2): many selection icons in 50% rail were clipped
   // under overflow:hidden ancestors. Side-scroll keeps every icon reachable.
   @include icon-rail.icon-rail($scroll-padding: 8px);
+
+  @media (max-width: 768px) {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
 }
 
 .footer-right {
   width: 25%;
   flex-shrink: 0;
+
+  @media (max-width: 768px) {
+    display: none;
+  }
 }
 
 .footer-action-group {

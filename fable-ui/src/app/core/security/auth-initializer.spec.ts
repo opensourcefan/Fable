@@ -120,12 +120,12 @@ describe('initializeAuthFactory', () => {
     expect(markSpy).toHaveBeenCalled();
   });
 
-  it('should preserve session on startup when token refresh fails with a transient 503 outage', async () => {
+  it('should preserve session on startup when token refresh fails with a transient 500 or 503 outage', async () => {
     const authService = TestBed.inject(AuthService);
     vi.spyOn(authService, 'hasValidInternalAccessToken').mockReturnValue(false);
     vi.spyOn(authService, 'getInternalRefreshToken').mockReturnValue('dummy-refresh-token');
     const refreshSpy = vi.spyOn(authService, 'internalRefreshToken').mockReturnValue(new Observable(subscriber => {
-      subscriber.error(new HttpErrorResponse({status: 503}));
+      subscriber.error(new HttpErrorResponse({status: 500}));
     }));
     const clearSpy = vi.spyOn(authService, 'clearSessionOnLoginPage');
     const markSpy = vi.spyOn(authInitService, 'markAsInitialized');
@@ -140,5 +140,6 @@ describe('initializeAuthFactory', () => {
     expect(refreshSpy).toHaveBeenCalled();
     expect(clearSpy).not.toHaveBeenCalled();
     expect(markSpy).toHaveBeenCalled();
+    expect(authService.isRefreshing).toBe(false);
   });
 });
