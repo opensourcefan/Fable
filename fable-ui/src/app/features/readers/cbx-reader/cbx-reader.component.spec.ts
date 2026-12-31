@@ -189,19 +189,32 @@ describe('CbxReaderComponent mobile panel interactions', () => {
     expect(component.panelManualZoom).toBeGreaterThan(1);
   });
 
-  it('shows the mobile panel preview only after panel navigation is invoked', () => {
+  it('shows mobile panel overview and touch-zone hints only on activation, never during panel turns', () => {
+    component.panelModeEnabled = false;
     component.activePanelIndex = -1;
+
+    component.togglePanelMode();
+    expect(component.panelModeEnabled).toBe(true);
+    expect(component.showPanelTouchZones).toBe(true);
+    expect(component.showMobilePanelOverview).toBe(true);
+
+    vi.advanceTimersByTime(1300);
+    expect(component.showPanelTouchZones).toBe(false);
+    expect(component.showMobilePanelOverview).toBe(false);
 
     component.onImageClick();
     expect(component.showMobilePanelOverview).toBe(false);
+    expect(component.showPanelTouchZones).toBe(false);
 
     component.nextPage();
-
     expect(component.activePanelIndex).toBe(0);
-    expect(component.showMobilePanelOverview).toBe(true);
-
-    vi.advanceTimersByTime(500);
     expect(component.showMobilePanelOverview).toBe(false);
+    expect(component.showPanelTouchZones).toBe(false);
+
+    component.nextPage();
+    expect(component.activePanelIndex).toBe(1);
+    expect(component.showMobilePanelOverview).toBe(false);
+    expect(component.showPanelTouchZones).toBe(false);
   });
 
   it('keeps manual zoom when moving between panels and pages', () => {

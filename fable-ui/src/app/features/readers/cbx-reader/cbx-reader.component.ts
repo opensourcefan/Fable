@@ -1458,6 +1458,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
           this.panelModeEnabled = false;
           this.panelEndReached = false;
           this.activePanelIndex = 0;
+          this.dismissPanelNavigationUi();
           this.headerService.updateState({isPanelModeEnabled: false});
           this.syncFooterPanelNavigationState();
         } else if (this.showShortcutsHelp) {
@@ -2145,6 +2146,9 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
     if (this.panelModeEnabled && this.isMobileViewport) {
       this.revealTouchChrome();
+      this.flashPanelNavigationUi();
+    } else {
+      this.dismissPanelNavigationUi();
     }
   }
 
@@ -2196,14 +2200,14 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
         if (this.panelCount > 0) {
           this.activePanelIndex = 0;
           this.resetPanelPan();
-          this.flashPanelNavigationUi();
+          this.dismissPanelNavigationUi();
           this.syncFooterPanelNavigationState();
           return true;
         }
         if (this.isAtLastPage) {
           this.panelEndReached = true;
           this.resetPanelPan();
-          this.flashPanelNavigationUi();
+          this.dismissPanelNavigationUi();
           this.syncFooterPanelNavigationState();
           return true;
         }
@@ -2213,7 +2217,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       if (this.activePanelIndex < maxPanelIndex) {
         this.activePanelIndex++;
         this.resetPanelPan();
-        this.flashPanelNavigationUi();
+        this.dismissPanelNavigationUi();
         this.syncFooterPanelNavigationState();
         return true;
       }
@@ -2222,7 +2226,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
         this.activePanelIndex = -1;
         this.panelEndReached = true;
         this.resetPanelPan();
-        this.flashPanelNavigationUi();
+        this.dismissPanelNavigationUi();
         this.syncFooterPanelNavigationState();
         return true;
       }
@@ -2234,7 +2238,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
       if (this.panelCount > 0) {
         this.activePanelIndex = this.panelCount - 1;
         this.resetPanelPan();
-        this.flashPanelNavigationUi();
+        this.dismissPanelNavigationUi();
         this.syncFooterPanelNavigationState();
         return true;
       }
@@ -2249,7 +2253,7 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     if (this.activePanelIndex > 0) {
       this.activePanelIndex--;
       this.resetPanelPan();
-      this.flashPanelNavigationUi();
+      this.dismissPanelNavigationUi();
       this.syncFooterPanelNavigationState();
       return true;
     }
@@ -3163,7 +3167,9 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     }
 
     const maxWidth = Math.max(120, window.innerWidth - 16);
-    const maxHeight = Math.max(100, window.innerHeight - 16);
+    const maxHeight = isTouch
+      ? Math.max(100, Math.min(window.innerHeight - 16, Math.round(window.innerHeight * 0.3)))
+      : Math.max(100, window.innerHeight - 16);
     const lensWidth = Math.min(Math.round(lensSize * 1.75), maxWidth);
     const lensHeight = Math.min(Math.round(lensSize * 1.1), maxHeight);
     const lensLeft = this.clamp(clientX - lensWidth / 2, 8, Math.max(8, window.innerWidth - lensWidth - 8));
@@ -3172,12 +3178,10 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
     let focusOffsetY: number;
 
     if (isTouch) {
-      // Float the lens cleanly above the finger so the thumb never covers zoomed speech bubbles;
-      // fall back below the finger when near the top of the screen.
-      const preferredAboveTop = clientY - lensHeight - 28;
-      lensTop = preferredAboveTop >= 8
-        ? preferredAboveTop
-        : this.clamp(clientY + 36, 8, Math.max(8, window.innerHeight - lensHeight - 8));
+      // Float the lens smoothly above the finger and clamp gently at the top edge
+      // (never jump/flip below the finger when reaching the top of a comic page).
+      const maxTop = Math.max(8, window.innerHeight - lensHeight - 8);
+      lensTop = this.clamp(clientY - lensHeight - 24, 8, maxTop);
       focusOffsetX = lensWidth / 2;
       focusOffsetY = lensHeight / 2;
     } else {
@@ -3321,6 +3325,15 @@ export class CbxReaderComponent implements OnInit, OnDestroy, DoCheck {
 
     this.flashPanelTouchZones();
     this.flashMobilePanelOverview();
+  }
+
+  private dismissPanelNavigationUi(): void {
+    this.showPanelTouchZones = false;
+    this.showMobilePanelOverview = false;
+    this.clearReaderTimeout(this.panelTouchHintTimeout);
+    this.panelTouchHintTimeout = null;
+    this.clearReaderTimeout(this.mobilePanelOverviewTimeout);
+    this.mobilePanelOverviewTimeout = null;
   }
 
   private flashPanelTouchZones(): void {
