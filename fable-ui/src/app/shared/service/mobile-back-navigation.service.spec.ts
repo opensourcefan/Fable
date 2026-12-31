@@ -120,4 +120,71 @@ describe('MobileBackNavigationService layout-aware registration', () => {
     expect(service.requestBack()).toBe(true);
     expect(backSpy).toHaveBeenCalledOnce();
   });
+
+  it('skips orphaned token history entries left behind after release(false)', () => {
+    configure('phone', 390, 844);
+    const close = vi.fn();
+
+    const handle = service.register(close);
+    const pushedState = pushStateSpy.mock.calls[0][0];
+    handle.release(false);
+
+    expect(backSpy).not.toHaveBeenCalled();
+
+    // User later presses Back and browser lands on the orphaned token state
+    window.dispatchEvent(new PopStateEvent('popstate', {state: pushedState}));
+
+    expect(close).not.toHaveBeenCalled();
+    expect(backSpy).toHaveBeenCalledOnce();
+  });
+
+  it('reuses orphaned current history state via replaceState instead of stacking pushState', () => {
+    configure('phone', 390, 844);
+    const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+    const first = service.register(vi.fn());
+    first.release(false);
+
+    const secondClose = vi.fn();
+    service.register(secondClose);
+
+    expect(pushStateSpy).toHaveBeenCalledOnce();
+    expect(replaceStateSpy).toHaveBeenCalledOnce();
+
+    window.dispatchEvent(new PopStateEvent('popstate', {state: null}));
+    expect(secondClose).toHaveBeenCalledOnce();
+
+    replaceStateSpy.mockRestore();
+  });
+
+  it('sweeps orphaned popover token when a dialog opened on top closes via Back', () => {
+    configure('phone', 390, 844);
+    const popoverClose = vi.fn();
+    const dialogClose = vi.fn();
+
+    const popoverHandle = service.register(popoverClose);
+    const popoverState = pushStateSpy.mock.calls[0][0];
+    service.register(dialogClose);
+
+    // Async popover onHide releases non-top entry without calling history.back()
+    popoverHandle.release(true);
+    expect(backSpy).not.toHaveBeenCalled();
+
+    // User presses Back to close the dialog; browser lands on the orphaned popover state
+    window.dispatchEvent(new PopStateEvent('popstate', {state: popoverState}));
+
+    expect(dialogClose).toHaveBeenCalledOnce();
+    expect(popoverClose).not.toHaveBeenCalled();
+    expect(backSpy).toHaveBeenCalledOnce();
+  });
+
+  it('ignores stale tokens from a different session', () => {
+    configure('phone', 390, 844);
+
+    window.dispatchEvent(new PopStateEvent('popstate', {
+      state: {fableMobileBackToken: 99, fableMobileBackSession: 'previous-session'},
+    }));
+
+    expect(backSpy).not.toHaveBeenCalled();
+  });
 });

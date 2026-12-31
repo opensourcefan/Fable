@@ -34,9 +34,16 @@
   box-sizing: border-box;
 }
 
+.table-scroll-wrapper {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .custom-table {
   width: 100%;
-  min-width: 100%;
+  min-width: 620px;
   table-layout: auto;
   border-collapse: collapse;
   border: 1px solid var(--border-color);

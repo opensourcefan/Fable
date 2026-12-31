@@ -1,4 +1,24 @@
 <ng-container *transloco="let t; prefix: 'metadata.fetchOptions'">
+@if (showTopControlRail) {
+  <div class="panel-header">
+    <div class="header-icon-wrapper">
+      <i class="pi pi-database header-icon"></i>
+    </div>
+    <div class="header-text">
+      <h2 class="panel-title">{{ t('startRefresh') }}</h2>
+      <p class="panel-description">{{ t('targetBooks.help') }}</p>
+    </div>
+    <p-button
+      icon="pi pi-times"
+      [rounded]="true"
+      [text]="true"
+      severity="secondary"
+      class="close-button"
+      aria-label="Close"
+      (onClick)="dynamicDialogRef.close()">
+    </p-button>
+  </div>
+}
 <div class="metadata-fetch-options-container">
   <ng-container *transloco="let ta; prefix: 'metadata.advancedFetchOptions'">
     @if (showTopControlRail) {

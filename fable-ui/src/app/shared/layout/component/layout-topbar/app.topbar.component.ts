@@ -667,6 +667,9 @@ export class AppTopBarComponent implements OnDestroy {
     this.mobileNotificationBackHandle = null;
     this.themePopoverBackHandle?.release(false);
     this.themePopoverBackHandle = null;
+    this.metadataFetchLogBackHandle?.release(false);
+    this.metadataFetchLogBackHandle = null;
+    this.metadataFetchLogVisible = false;
 
     this.mobileSidebarPop?.hide();
     this.mobileDirPop?.hide();

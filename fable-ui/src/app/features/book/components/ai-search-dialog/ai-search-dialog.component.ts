@@ -229,6 +229,7 @@ export class AiSearchDialogComponent implements OnInit, OnDestroy {
   private mobileBackNavigation = inject(MobileBackNavigationService);
   private mobileBackHandle: MobileBackHandle | null = null;
   private detailBackHandle: MobileBackHandle | null = null;
+  private infoPopoverBackHandle: MobileBackHandle | null = null;
 
   private searchSub?: Subscription;
   private openSub?: Subscription;
@@ -272,10 +273,28 @@ export class AiSearchDialogComponent implements OnInit, OnDestroy {
     });
   }
 
+  onInfoPopoverShow(): void {
+    this.infoPopoverVisible = true;
+    if (!this.infoPopoverBackHandle) {
+      this.infoPopoverBackHandle = this.mobileBackNavigation.register(() => {
+        this.hideInfoPopover();
+      });
+    }
+  }
+
+  onInfoPopoverHide(): void {
+    this.infoPopoverVisible = false;
+    this.infoPopoverBackHandle?.release();
+    this.infoPopoverBackHandle = null;
+  }
+
   hideInfoPopover(): void {
     if (this.infoPopover) {
       this.infoPopover.hide();
     }
+    this.infoPopoverVisible = false;
+    this.infoPopoverBackHandle?.release();
+    this.infoPopoverBackHandle = null;
   }
 
   private markdownRenderer = new MarkdownIt({
@@ -475,6 +494,9 @@ export class AiSearchDialogComponent implements OnInit, OnDestroy {
     this.searchInput?.nativeElement?.blur();
     this.visible = false;
     this.aiSearchDialogService.dialogVisible$.next(false);
+    this.infoPopoverBackHandle?.release();
+    this.infoPopoverBackHandle = null;
+    this.infoPopoverVisible = false;
     this.mobileBackHandle?.release();
     this.mobileBackHandle = null;
     this.closeResultDetail();
@@ -903,6 +925,8 @@ If your search results are not what you expected, adjust these settings under **
   }
 
   ngOnDestroy(): void {
+    this.infoPopoverBackHandle?.release(false);
+    this.infoPopoverBackHandle = null;
     this.mobileBackHandle?.release(false);
     this.mobileBackHandle = null;
     this.detailBackHandle?.release(false);

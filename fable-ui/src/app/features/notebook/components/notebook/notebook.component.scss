@@ -310,6 +310,12 @@
     width: 100%;
     justify-content: flex-end;
     margin-top: 0.5rem;
+    gap: 0.35rem;
+
+    ::ng-deep .p-button-icon-only {
+      width: 36px;
+      height: 36px;
+    }
   }
 }
 
@@ -320,6 +326,11 @@
 }
 
 .color-circle {
+  @media (max-width: 768px) {
+    min-width: 32px !important;
+    min-height: 32px !important;
+  }
+
   &.selected {
     border-color: var(--p-primary-color) !important;
     transform: scale(1.15);

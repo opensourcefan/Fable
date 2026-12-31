@@ -20,6 +20,7 @@
             [(ngModel)]="selectedAction"
             optionLabel="label"
             optionValue="value"
+            appendTo="body"
             [placeholder]="t('filterPlaceholder')"
             (onChange)="onFilterChange()"
             class="action-filter">
@@ -29,6 +30,7 @@
             [(ngModel)]="selectedUsername"
             optionLabel="label"
             optionValue="value"
+            appendTo="body"
             [placeholder]="t('userFilterPlaceholder')"
             (onChange)="onFilterChange()"
             class="user-filter">
@@ -37,6 +39,7 @@
             [(ngModel)]="dateRange"
             (ngModelChange)="onDateRangeChange()"
             selectionMode="range"
+            appendTo="body"
             [placeholder]="t('dateRangePlaceholder')"
             dateFormat="yy-mm-dd"
             [showIcon]="true"

@@ -16,12 +16,15 @@ interface MobileBackEntry {
 })
 export class MobileBackNavigationService implements OnDestroy {
   private readonly STATE_KEY = 'fableMobileBackToken';
+  private readonly SESSION_KEY = 'fableMobileBackSession';
 
   private readonly router = inject(Router);
   private readonly mobileUx = inject(MobileUxService);
 
+  private readonly sessionId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   private nextToken = 0;
   private stack: MobileBackEntry[] = [];
+  private issuedTokens = new Set<number>();
   private ignoreNextPopstateCount = 0;
 
   constructor() {
@@ -44,13 +47,20 @@ export class MobileBackNavigationService implements OnDestroy {
     }
 
     const token = ++this.nextToken;
+    this.issuedTokens.add(token);
     this.stack.push({token, close});
 
-    window.history.pushState(
-      {...window.history.state, [this.STATE_KEY]: token},
-      '',
-      this.router.url
-    );
+    const nextState = {
+      ...window.history.state,
+      [this.STATE_KEY]: token,
+      [this.SESSION_KEY]: this.sessionId,
+    };
+
+    if (this.isOrphanedTokenState(window.history.state)) {
+      window.history.replaceState(nextState, '', this.router.url);
+    } else {
+      window.history.pushState(nextState, '', this.router.url);
+    }
 
     let released = false;
 
@@ -100,19 +110,53 @@ export class MobileBackNavigationService implements OnDestroy {
     window.history.back();
   }
 
-  private onPopState = (): void => {
+  private onPopState = (event: PopStateEvent): void => {
+    const state = event.state;
+
     if (this.ignoreNextPopstateCount > 0) {
       this.ignoreNextPopstateCount -= 1;
+      if (this.isOrphanedTokenState(state)) {
+        this.skipOrphanedHistoryEntry();
+      }
       return;
     }
 
     const entry = this.stack.pop();
-    if (!entry) {
+    if (entry) {
+      entry.close();
+      if (this.isOrphanedTokenState(state)) {
+        this.skipOrphanedHistoryEntry();
+      }
       return;
     }
 
-    entry.close();
+    if (this.isOrphanedTokenState(state)) {
+      this.skipOrphanedHistoryEntry();
+    }
   };
+
+  private isOrphanedTokenState(state: unknown): boolean {
+    if (!state || typeof state !== 'object') {
+      return false;
+    }
+    const record = state as Record<string, unknown>;
+    if (record[this.SESSION_KEY] !== this.sessionId) {
+      return false;
+    }
+    const token = record[this.STATE_KEY];
+    if (typeof token !== 'number' || !this.issuedTokens.has(token)) {
+      return false;
+    }
+    return !this.stack.some(entry => entry.token === token);
+  }
+
+  private skipOrphanedHistoryEntry(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    this.ignoreNextPopstateCount += 1;
+    window.history.back();
+  }
 
   private isMobileInteractionMode(): boolean {
     return this.mobileUx.isMobileInteractionMode;
